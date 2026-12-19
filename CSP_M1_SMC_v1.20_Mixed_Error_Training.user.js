@@ -1253,7 +1253,9 @@
       try { const vc=safeSMCState().config; if(vc){virtualState.cooldownSec=Number(vc.cooldownSec);virtualState.payoutPct=Number(vc.payoutPct);} } catch(e){runtimeLog('warn','Virtual config sync failed',e);}
       const signalDir=ev.dir,cycleIndex=mixedTraining.sequence%100,deliberateError=mixedIsActive()&&cycleIndex<90;
       const tradeDir=deliberateError?(signalDir==='BUY'?'SELL':'BUY'):signalDir;
-      ev.signalDir=signalDir;ev.dir=tradeDir;ev.mixedCycleIndex=cycleIndex;ev.mixedDeliberateError=!!deliberateError;
+      ev.signalDir=signalDir;ev.mixedTradeDir=tradeDir;ev.mixedCycleIndex=cycleIndex;ev.mixedDeliberateError=!!deliberateError;
+      // Keep the displayed/analysed signal direction unchanged. Only the virtual
+      // training position uses the deliberately altered direction.
       const opened=virtualEngine.open({asset:sym,direction:tradeDir,entryPrice:entry,entryTime:entryTs});
       if(opened&&mixedIsActive()){mixedTraining.sequence++;if(virtualState.open)Object.assign(virtualState.open,{trainingMixed:true,signalDir:signalDir,cycleIndex:cycleIndex,deliberateError:!!deliberateError});saveVirtual();mixedSave();}
       return opened;
@@ -4324,7 +4326,7 @@ function __CSPV13VirtualEngine(options) {
       const rb = reasonBn(ev);
       const log = {
         ts: Date.now(), entryTime: priceTs, entryPrice: price, fx: 1, tf: TF, sym: sym, live: isLive(sym), type: ev.dir, tier: ev.tier, score: Math.abs(ev.score),
-        trainingMixed:!!trainingEntry,signalDir:trainingEntry?trainingEntry.signalDir:signalDir,cycleIndex:trainingEntry?trainingEntry.cycleIndex:null,deliberateError:trainingEntry?trainingEntry.deliberateError:false,
+        trainingMixed:!!trainingEntry,signalDir:trainingEntry?trainingEntry.signalDir:signalDir,tradeDir:trainingEntry?ev.mixedTradeDir:ev.dir,cycleIndex:trainingEntry?trainingEntry.cycleIndex:null,deliberateError:trainingEntry?trainingEntry.deliberateError:false,
         seconds_in_candle: cur ? Math.max(0, Math.floor((srvNow() - cur.t) / 1000)) : null,
         entryReason: ev.smcEntryReason || ev.why || reasonBn(ev) || 'M1 tick-flow decision approved', setupFingerprint: ev.setupFingerprint || null,
         entry: price, exit: price, diff: 0, dec: decOf(sym), left0: Math.round(ev.left), lb: leftBucket(ev.left / TF),
@@ -4363,9 +4365,13 @@ function __CSPV13VirtualEngine(options) {
           log.recoveryOf = ev.recoveryOf || null;
         } catch (m1e) { log.v16 = 1; log.analysisError = String(m1e && m1e.message || m1e); }
       }
-      if(!trainingEntry){try { CSP_SMC.journalEntry(log, ev); } catch (journalEntryError) { log.smcJournalError = String(journalEntryError && journalEntryError.message || journalEntryError); } if(TF===1&&virtualState.open){virtualState.open.journalId=log.smcSnapshotId||null;virtualState.open.logId=log.tradeId||null;saveVirtual();}}
-      else if(virtualState.open){Object.assign(virtualState.open,{entryReason:log.entryReason,entryPattern:log.entryPattern||'UNKNOWN',entryAnalysis:log.entryAnalysis||null,entryPressure:log.entryPressure||null,entryVotes:log.entryVotes||null,entryFeatures:log.entryFeatures||null});saveVirtual();}
-      if(!trainingEntry) trades.push({
+      try { CSP_SMC.journalEntry(log, ev); } catch (journalEntryError) { log.smcJournalError = String(journalEntryError && journalEntryError.message || journalEntryError); }
+      if(TF===1&&virtualState.open){
+        virtualState.open.journalId=log.smcSnapshotId||null;virtualState.open.logId=log.tradeId||null;
+        if(trainingEntry)Object.assign(virtualState.open,{entryReason:log.entryReason,entryPattern:log.entryPattern||'UNKNOWN',entryAnalysis:log.entryAnalysis||null,entryPressure:log.entryPressure||null,entryVotes:log.entryVotes||null,entryFeatures:log.entryFeatures||null});
+        saveVirtual();
+      }
+      trades.push({
         sym: sym, dir: ev.dir, tier: ev.tier, entry: price, entryTs: priceTs, endTs: TF === 1 ? priceTs + 60000 : cur.t + PER,
         lastTs: priceTs, lastPx: price, profMs: 0, lastProf: false, done: false, log: log,
         flowStartBuyerPct: TF===1&&safeSMCState().features&&safeSMCState().features.tickFlowWindows&&safeSMCState().features.tickFlowWindows['10s']?Number(safeSMCState().features.tickFlowWindows['10s'].buyerPct):null, flowUpTicks:0, flowDownTicks:0, flowLastPx:price, flowReversed:false, flowAligned:false,
