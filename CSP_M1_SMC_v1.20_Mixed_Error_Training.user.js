@@ -132,6 +132,9 @@
     };
     // ------------------------------------------
 
+    // M1 live decision switch: true = candle-only; false = restore the SMC/indicator path.
+    const M1_CANDLE_ONLY = true;
+
     const NF = 18;
     const MODES = [
       { name: 'STRICT', score: 5.0, agree: 4, against: 1 },
@@ -1042,7 +1045,7 @@
       // v1.22: one deliberately late, fixed-time shadow probe per M1 candle.
       // Keep the first valid SMC direction for that candle; do not let later
       // learning/correction feedback change the lab direction or its entry time.
-      if (TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || (ev.dir !== 'BUY' && ev.dir !== 'SELL') || !activeSym) return;
+      if (M1_CANDLE_ONLY || TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || (ev.dir !== 'BUY' && ev.dir !== 'SELL') || !activeSym) return;
       try {
         if (m1TimingLabCandle !== cur.t) {
           m1TimingLabCandle = cur.t;
@@ -4516,11 +4519,44 @@ function __CSPV13VirtualEngine(options) {
       saveState();
     }
 
-    // M1 eligibility is driven by the unified SMC tick-flow/absorption decision.
-    // Legacy score/vote/time-window gates no longer decide M1 direction.
+    // Candle-only M1 direction: closed-candle sequence + candlestick patterns + current candle body.
+    // No RSI/EMA/BB/SMC/tick-flow vote is used while M1_CANDLE_ONLY is true.
+    function m1CandleOnlyDecision(ev) {
+      if (TF !== 1 || !ev || !ev.ready) return { ok:false, reason:'M1 candle data unavailable' };
+      const ci = ev.candleIntel1m || m1CandleAnalysis();
+      if (!ci || !ci.ready || !ci.seq3 || !ci.seq5 || !ci.seq10 || !ci.live)
+        return { ok:false, reason:'Candle history warming up' };
+      const bullN = Number(ci.patternCounts && ci.patternCounts.bullish) || 0;
+      const bearN = Number(ci.patternCounts && ci.patternCounts.bearish) || 0;
+      const patternBias = clamp((bullN - bearN) / 3, -1, 1);
+      const sequenceBias =
+        clamp(Number(ci.seq10.net || 0) / 10, -1, 1) * 0.38 +
+        clamp(Number(ci.seq5.net || 0) / 5, -1, 1) * 0.34 +
+        clamp(Number(ci.seq3.net || 0) / 3, -1, 1) * 0.18;
+      const liveDir = Number(ci.live.direction) || 0;
+      const liveBody = Number(ci.live.bodyPct) || 0;
+      const liveBias = liveBody >= 0.08 ? liveDir * Math.min(1, liveBody / 0.55) : 0;
+      const score = sequenceBias * 0.62 + patternBias * 0.18 + liveBias * 0.20;
+      if (Math.abs(score) < 0.24) return { ok:false, reason:'Candles mixed / no clear direction', score:score };
+      const dir = score > 0 ? 'BUY' : 'SELL';
+      return { ok:true, dir:dir, score:score, reason:'Candle-only: seq3/5/10 + candle patterns + live candle' };
+    }
+
+    // M1 direction switch. Set M1_CANDLE_ONLY=false to restore the previous SMC indicator path.
     function m1ConfirmEligible(ev, E) {
       if (TF !== 1 || !ev || !ev.ready) return false;
       if (fixPending || (restUntil && Date.now() < restUntil) || feedGapGuard.block(srvNow())) return false;
+      if (M1_CANDLE_ONLY) {
+        const d = m1CandleOnlyDecision(ev);
+        if (!d.ok) { ev.candleOnlyReject = d.reason; return false; }
+        ev.dir = d.dir;
+        ev.score = d.score;
+        ev.smcEntryReason = d.reason;
+        ev.smcContextBias = 'CANDLE_ONLY';
+        ev.smcTimingDirection = d.dir;
+        ev.setupFingerprint = null;
+        return true;
+      }
       let gate;
       try { gate = CSP_SMC.beforeEntry(ev, ev.left); } catch (_) { return false; }
       if (!gate || !gate.ok || !gate.decision) return false;
@@ -4540,6 +4576,18 @@ function __CSPV13VirtualEngine(options) {
       let fresh;
       try { fresh = evaluate(); } catch (e) { return { ok: false, reason: '\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7 \u09ac\u09bf\u09b6\u09cd\u09b2\u09c7\u09b7\u09a3 \u09ac\u09cd\u09af\u09b0\u09cd\u09a5' }; }
       if (!fresh || !fresh.ready) return { ok: false, reason: fresh && fresh.reason ? fresh.reason : '\u09b8\u09b0\u09cd\u09ac\u09b6\u09c7\u09b7 market data \u09aa\u09cd\u09b0\u09b8\u09cd\u09a4\u09c1\u09a4 \u09a8\u09df' };
+      if (M1_CANDLE_ONLY) {
+        const candleDecision = m1CandleOnlyDecision(fresh);
+        if (!candleDecision.ok) return { ok:false, reason:candleDecision.reason };
+        fresh.dir = candleDecision.dir;
+        fresh.score = candleDecision.score;
+        fresh.smcEntryReason = candleDecision.reason;
+        fresh.smcContextBias = 'CANDLE_ONLY';
+        fresh.smcTimingDirection = candleDecision.dir;
+        fresh.setupFingerprint = null;
+        fresh.guardTags = ['INDICATORS_DISABLED_CANDLE_ONLY'];
+        return { ok:true, ev:fresh };
+      }
       let gate;
       try { gate = CSP_SMC.beforeEntry(fresh, left); }
       catch (e) { return { ok: false, reason: 'SMC decision error: ' + String(e && e.message || e) }; }
