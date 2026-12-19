@@ -1234,7 +1234,15 @@
       persist: function(v){ virtualState=v; sSet(VIRTUAL_KEY,virtualState); },
       tickAt: function(asset,target){ if(feedGapGuard.covers(target))return null; const store=CSP_SMC&&CSP_SMC.TickStore; return store&&store.getTickAtOrAfter?store.getTickAtOrAfter(asset,target):null; },
       onOutcome: function(row){
-        if(row&&row.trainingMixed){mixedTraining.outcomes.push({ts:row.exitTime,result:row.result,signalDir:row.signalDir,tradeDir:row.direction,cycleIndex:row.cycleIndex,deliberateError:!!row.deliberateError,entryPrice:row.entryPrice,exitPrice:row.exitPrice,priceChange:row.priceChange,entryReason:row.entryReason||'',entryPattern:row.entryPattern||'UNKNOWN',entryAnalysis:row.entryAnalysis||null,entryPressure:row.entryPressure||null,entryVotes:row.entryVotes||null,entryFeatures:row.entryFeatures||null});if(mixedTraining.outcomes.length>1000)mixedTraining.outcomes.splice(0,mixedTraining.outcomes.length-1000);mixedSave();return;}
+        if(row&&row.trainingMixed){
+          const signalResult=row.priceChange===0?'DRAW':(((row.signalDir==='BUY'&&row.priceChange>0)||(row.signalDir==='SELL'&&row.priceChange<0))?'WIN':'LOSS');
+          mixedTraining.outcomes.push({ts:row.exitTime,entryTime:row.entryTime,exitTime:row.exitTime,result:row.result,signalResult:signalResult,signalDir:row.signalDir,tradeDir:row.direction,cycleIndex:row.cycleIndex,deliberateError:!!row.deliberateError,asset:row.asset,entryPrice:row.entryPrice,exitPrice:row.exitPrice,priceChange:row.priceChange,entryReason:row.entryReason||'',entryPattern:row.entryPattern||'UNKNOWN',entryAnalysis:row.entryAnalysis||null,entryPressure:row.entryPressure||null,entryVotes:row.entryVotes||null,entryFeatures:row.entryFeatures||null});
+          if(mixedTraining.outcomes.length>1000)mixedTraining.outcomes.splice(0,mixedTraining.outcomes.length-1000);mixedSave();
+          // Reconcile the original signal's correctness in the SMC journal separately
+          // from the deliberately reversed virtual-position result.
+          if(row.journalId&&CSP_SMC&&CSP_SMC.journalOutcome){try{CSP_SMC.journalOutcome({smcSnapshotId:row.journalId,tradeId:row.logId,entryTime:row.entryTime,entryPrice:row.entryPrice,exit:row.exitPrice,exitTime:row.exitTime,diff:row.priceChange,res:signalResult,payout:row.payoutPct/100,approx:false});}catch(e){runtimeLog('error','Mixed training signal journal reconciliation failed',e,row.id);}}
+          return;
+        }
 
         if(row.journalId && CSP_SMC && CSP_SMC.journalOutcome){
           try { CSP_SMC.journalOutcome({smcSnapshotId:row.journalId,tradeId:row.logId,entryTime:row.entryTime,entryPrice:row.entryPrice,exit:row.exitPrice,exitTime:row.exitTime,diff:row.priceChange,res:row.result,payout:row.payoutPct/100,approx:false}); }
@@ -4381,8 +4389,9 @@ function __CSPV13VirtualEngine(options) {
       lastEntryMin = cur.t;
       lastEntryAt = Date.now();
       alertEnter(ev.dir, ev.tier, ev.left, rb);
-      // v1.18.0: auto-click hook - fires once per entry, reverse direction by default.
-      // v1.20 safety: real auto-click is disabled; training remains virtual-only.
+      // Real auto-click runs only after the user explicitly enables it in its own panel.
+      // It receives the original visible signal; the REVERSE switch controls site direction.
+      if (TF === 1 && acOn) acTryAutoClick(log.tradeId || ('entry_' + log.ts), signalDir);
       saveState();
     }
 
@@ -4933,8 +4942,7 @@ function __CSPV13VirtualEngine(options) {
     const AC_COOLDOWN_MS = 5000;
     const AC_SIZES = [0.85, 1.0, 1.2, 1.4];
     const AC_SIZE_LABELS = ['S', 'M', 'L', 'XL'];
-    let acOn = false;
-    try{sSet(AC_KEYS.ON,false);localStorage.setItem(AC_KEYS.ON,'false');}catch(_){}
+    let acOn = flag(AC_KEYS.ON, false);
     let acReverse = flag(AC_KEYS.REV, true);
     let acBuySelCustom = (typeof sGet(AC_KEYS.BUY) === 'string') ? sGet(AC_KEYS.BUY) : '';
     let acSellSelCustom = (typeof sGet(AC_KEYS.SELL) === 'string') ? sGet(AC_KEYS.SELL) : '';
@@ -5155,7 +5163,6 @@ function __CSPV13VirtualEngine(options) {
     }
 
     function acTryAutoClick(id, dir) {
-      return false; // hard lock: no real order clicks.
       if (!acOn) return false;
       if (dir !== 'BUY' && dir !== 'SELL') return false;
       id = String(id || '');
@@ -5217,7 +5224,7 @@ function __CSPV13VirtualEngine(options) {
         const revBtn = acPanelEl.querySelector('#csp-ac-rev');
         const sizeBtn = acPanelEl.querySelector('#csp-ac-size');
         const colBtn = acPanelEl.querySelector('#csp-ac-col');
-        if (onBtn) { onBtn.textContent = 'AUTO-CLICK: LOCKED OFF'; onBtn.disabled=true; onBtn.style.background='#6b7280'; }
+        if (onBtn) { onBtn.textContent = 'AUTO-CLICK: ' + (acOn ? 'ON' : 'OFF'); onBtn.disabled=false; onBtn.style.background=acOn?'#b91c1c':'#475569'; }
         if (revBtn) { revBtn.textContent = 'REVERSE: ' + (acReverse ? 'ON' : 'OFF'); revBtn.style.background = acReverse ? '#2563eb' : '#6b7280'; }
         if (sizeBtn) sizeBtn.textContent = 'A:' + (AC_SIZE_LABELS[acSizeIdx] || 'M');
         if (colBtn) colBtn.textContent = acCollapsed ? '\u25b4' : '\u25be';
@@ -5280,7 +5287,7 @@ function __CSPV13VirtualEngine(options) {
       const onBtn = document.createElement('button');
       onBtn.id = 'csp-ac-on';
       onBtn.style.cssText = 'width:100%;margin:2px 0;padding:7px 4px;border:0;border-radius:7px;color:#fff;font:bold 11px sans-serif;cursor:pointer;background:#6b7280;';
-      onBtn.addEventListener('click', function () { acOn = !acOn; acPersist(); acRefreshBtns(); acSetStatus(acOn ? 'auto-click enabled' : 'auto-click disabled', '#f59e0b'); });
+      onBtn.addEventListener('click', function () { if (!acOn && !W.confirm('Enable REAL auto-click? The next accepted bot signal can place a live Pocket Option order using the currently selected stake. Keep the amount set manually.')) return; acOn = !acOn; acPersist(); acRefreshBtns(); acSetStatus(acOn ? 'REAL auto-click enabled — verify stake and direction' : 'auto-click disabled', acOn ? '#ef4444' : '#f59e0b'); });
       const revBtn = document.createElement('button');
       revBtn.id = 'csp-ac-rev';
       revBtn.style.cssText = 'width:100%;margin:2px 0 4px;padding:7px 4px;border:0;border-radius:7px;color:#fff;font:bold 11px sans-serif;cursor:pointer;background:#6b7280;';
@@ -6013,7 +6020,14 @@ function __CSPV13VirtualEngine(options) {
         const ms=mixedStats();
         row('M1 MIXED-ERROR TRAINING: '+(mixedTraining.enabled?'ON':'OFF')+' | 90% reversed / 10% normal | accepted '+mixedTraining.sequence+' | W/L/D '+ms.wins+'/'+ms.losses+'/'+ms.draws+' | WR '+(ms.total?Math.round(ms.wr*100)+'%':'--'),'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fbbf24;');
         btnRow([[mixedTraining.enabled?'Training OFF':'Training ON',function(){mixedTraining.enabled=!mixedTraining.enabled;mixedSave();renderReport();}],['Reset training log',function(){if(W.confirm('Reset mixed-error sequence and training log?')){mixedReset();renderReport();}}]]);
-        mixedTraining.outcomes.slice(-12).reverse().forEach(function(x){row(hm(x.ts)+' '+x.signalDir+' → '+x.tradeDir+' | '+x.result+' | '+(x.deliberateError?'90% error':'10% control')+' | cycle '+(x.cycleIndex+1),'font-size:11px;color:#cbd5e1;');});
+        mixedTraining.outcomes.slice(-12).reverse().forEach(function(x){
+          const ed=new Date(x.entryTime||x.ts),xd=new Date(x.exitTime||x.ts);
+          const fmtTime=function(d){return z2(d.getHours())+':'+z2(d.getMinutes())+':'+z2(d.getSeconds());};
+          const decisionOK=x.signalResult||'--',tradeOK=x.result||'--';
+          row(fmtTime(ed)+' '+(x.asset||'M1')+' | signal '+x.signalDir+' ('+decisionOK+') → virtual '+x.tradeDir+' ('+tradeOK+') | '+(x.deliberateError?'REVERSED':'CONTROL')+' | #'+(x.cycleIndex+1),'font-size:11px;color:#fbbf24;');
+          row('Entry '+Number(x.entryPrice||0)+' @ '+fmtTime(ed)+' → Exit '+(x.exitPrice==null?'--':x.exitPrice)+' @ '+fmtTime(xd)+' | Δ '+(Number(x.priceChange||0)>=0?'+':'')+Number(x.priceChange||0),'font-size:11px;color:#cbd5e1;padding-left:8px;');
+          row('Decision source: '+(x.entryReason||'not captured')+' | Pattern: '+(x.entryPattern||'UNKNOWN')+' | '+(x.entryAnalysis&&x.entryAnalysis.trend10?'Trend '+x.entryAnalysis.trend10:'analysis snapshot saved'),'font-size:10px;color:#94a3b8;padding-left:8px;');
+        });
       }
       row(TF + ' \u09ae\u09bf\u09a8\u09bf\u099f\u09c7\u09b0 \u0995\u09cd\u09af\u09be\u09a8\u09cd\u09a1\u09c7\u09b2', 'font-size:11px;color:#94a3b8;');
       row('\u09b6\u09c7\u09b7 \u09e8\u09ea \u0998\u09a3\u09cd\u099f\u09be: W ' + w24 + '  L ' + l24 + '  ' + pc(w24, l24), 'font-weight:800;font-size:14px;');
