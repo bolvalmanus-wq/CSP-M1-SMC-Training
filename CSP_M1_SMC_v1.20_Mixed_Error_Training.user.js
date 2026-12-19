@@ -1379,6 +1379,31 @@
     function lossLabReset() {
       lossLab.samples=[]; lossLab.buckets={}; sSet(LOSS_LAB_KEY,lossLab); reportSig='';
     }
+    // Independent reverse-direction shadow model; virtual-only, never submits broker orders.
+    const LOSS_SHADOW_KEY = 'csp_m1_reverse_shadow_v1';
+    const lossShadowSaved = sGet(LOSS_SHADOW_KEY);
+    const lossShadow = {wins:Number(lossShadowSaved&&lossShadowSaved.wins)||0,losses:Number(lossShadowSaved&&lossShadowSaved.losses)||0,draws:Number(lossShadowSaved&&lossShadowSaved.draws)||0,expiredUnknown:Number(lossShadowSaved&&lossShadowSaved.expiredUnknown)||0,total:Number(lossShadowSaved&&lossShadowSaved.total)||0,open:lossShadowSaved&&lossShadowSaved.open&&typeof lossShadowSaved.open==='object'?lossShadowSaved.open:null,history:Array.isArray(lossShadowSaved&&lossShadowSaved.history)?lossShadowSaved.history.slice(-500):[]};
+    function lossShadowSave(){sSet(LOSS_SHADOW_KEY,lossShadow);reportSig='';}
+    function lossShadowOpen(signalDir,asset,entryPrice,entryTime,ev){
+      if(TF!==1||lossShadow.open||(signalDir!=='BUY'&&signalDir!=='SELL'))return false;
+      const p=Number(entryPrice),t=Number(entryTime);if(!Number.isFinite(p)||!Number.isFinite(t)||!asset)return false;
+      lossShadow.open={id:'rev_'+String(asset).replace(/[^a-z0-9]/gi,'')+'_'+t,asset:String(asset),signalDirection:signalDir,direction:signalDir==='BUY'?'SELL':'BUY',entryPrice:p,entryTime:t,targetTime:t+60000,entryReason:String(ev&&(ev.smcEntryReason||ev.why)||'').slice(0,180)};
+      lossShadowSave();return true;
+    }
+    function lossShadowSettle(){
+      if(TF!==1||!lossShadow.open)return;
+      const row=lossShadow.open,target=Number(row.targetTime);let xt=null;
+      try{const store=CSP_SMC&&CSP_SMC.TickStore;xt=store&&store.getTickAtOrAfter?store.getTickAtOrAfter(row.asset,target):null;}catch(e){runtimeLog('warn','Reverse shadow target lookup failed',e);}
+      if(!xt||!Number.isFinite(Number(xt.timestamp))||Number(xt.timestamp)<target||Number(xt.timestamp)-target>5000){
+        if(srvNow()>=target+5000){lossShadow.open=null;lossShadow.expiredUnknown++;lossShadow.total++;lossShadow.history.push({asset:row.asset,signalDirection:row.signalDirection,direction:row.direction,entryTime:row.entryTime,entryPrice:row.entryPrice,result:'EXPIRED_UNKNOWN'});if(lossShadow.history.length>500)lossShadow.history.splice(0,lossShadow.history.length-500);lossShadowSave();}return;
+      }
+      const exitTime=Number(xt.timestamp),exitPrice=Number(xt.price);if(!Number.isFinite(exitPrice))return;
+      const diff=exitPrice-Number(row.entryPrice),result=diff===0?'DRAW':(((row.direction==='BUY'&&diff>0)||(row.direction==='SELL'&&diff<0))?'WIN':'LOSS');
+      lossShadow[result==='WIN'?'wins':result==='LOSS'?'losses':'draws']++;lossShadow.total++;
+      lossShadow.history.push({asset:row.asset,signalDirection:row.signalDirection,direction:row.direction,entryTime:row.entryTime,entryPrice:row.entryPrice,exitTime:exitTime,exitPrice:exitPrice,priceChange:diff,result:result});
+      if(lossShadow.history.length>500)lossShadow.history.splice(0,lossShadow.history.length-500);lossShadow.open=null;lossShadowSave();
+    }
+    function lossShadowReset(){lossShadow.wins=0;lossShadow.losses=0;lossShadow.draws=0;lossShadow.expiredUnknown=0;lossShadow.total=0;lossShadow.open=null;lossShadow.history=[];lossShadowSave();}
     const VIRTUAL_KEY = 'sig1m_virtual_engine_v1';
     const VIRTUAL_DEFAULTS = { cooldownSec: 5, payoutPct: 85, wins: 0, losses: 0, draws: 0, expiredUnknown: 0, total: 0, netPL: 0, open: null, cooldownUntil: 0, history: [] };
     const rawVirtualState = sGet(VIRTUAL_KEY);
@@ -4154,6 +4179,7 @@ function __CSPV13VirtualEngine(options) {
         try { TickStore.add(tick); } catch (e) { runtimeLog('error', 'Tick Store ingest failed', e, tick.symbol || activeSym || 'UNKNOWN'); }
         if(Date.now()-lastShadowSettleAt>=250){lastShadowSettleAt=Date.now();try { settleShadowProbes(); } catch (shadowErr) { runtimeLog('warn','Shadow probe settlement failed',shadowErr); }}
         if(Date.now()-lastVirtualSettleAt>=100){lastVirtualSettleAt=Date.now();try { virtualTick(); } catch (virtualErr) { runtimeLog('error','Virtual settlement tick failed',virtualErr); }}
+        try { lossShadowSettle(); } catch (reverseShadowErr) { runtimeLog('warn','Reverse shadow settlement failed',reverseShadowErr); }
         if (tick.source === 'websocket' && !dispatchingDom) lastWsAt = Date.now();
         ticks.push({ ts: tick.timestamp, p: tick.price });
         const cutoff = Number(tick.timestamp) - 60000;
@@ -4497,6 +4523,7 @@ function __CSPV13VirtualEngine(options) {
       if (TF === 1) {
         if (!virtualCanOpen()) { aiNote = virtualState.open ? 'Virtual trade \u0987\u09a4\u09bf\u09ae\u09a7\u09cd\u09af\u09c7 \u099a\u09b2\u099b\u09c7' : 'Virtual cooldown \u099a\u09b2\u099b\u09c7'; return; }
         if (!virtualOpen(ev, sym, price, priceTs)) return;
+        try { lossShadowOpen(signalDir, sym, price, priceTs, ev); } catch (shadowOpenErr) { runtimeLog('warn','Reverse shadow entry failed',shadowOpenErr); }
       }
       const trainingEntry=mixedIsActive()?{signalDir:signalDir,cycleIndex:ev.mixedCycleIndex,deliberateError:!!ev.mixedDeliberateError}:null;
       const rb = reasonBn(ev);
@@ -6201,7 +6228,7 @@ function __CSPV13VirtualEngine(options) {
 
     function renderReport() {
       const last = logs.length ? logs[logs.length - 1] : null;
-      const sig = TF + '|' + logs.length + '|' + mixedTraining.sequence + '|' + mixedTraining.outcomes.length + '|' + mixedTraining.enabled + '|' + openHour + '|' + mistOpen + '|' + (last ? last.ts + last.res : '') + '|' + Math.round(payout() * 100) + '|' + aiNote + '|' + ADV.hist.length + '|' + (stats.imm[0] + stats.imm[1]) + '|' + periods.length + '|' + stats.t0 + '|' + (TF===1 ? (m1TimingSamples.length + ':' + m1TimingPending.length + ':' + m1TimingLabSamples.length + ':' + m1TimingLabPending.length + ':' + (m1PendingAdvice?1:0)) : '') + '|' + (TF===1 ? mistCount() : '');
+      const sig = TF + '|' + logs.length + '|' + mixedTraining.sequence + '|' + mixedTraining.outcomes.length + '|' + mixedTraining.enabled + '|' + openHour + '|' + mistOpen + '|' + (last ? last.ts + last.res : '') + '|' + Math.round(payout() * 100) + '|' + aiNote + '|' + ADV.hist.length + '|' + (stats.imm[0] + stats.imm[1]) + '|' + periods.length + '|' + stats.t0 + '|' + (TF===1 ? (m1TimingSamples.length + ':' + m1TimingPending.length + ':' + m1TimingLabSamples.length + ':' + m1TimingLabPending.length + ':' + (m1PendingAdvice?1:0)) : '') + '|' + (TF===1 ? mistCount() : '') + '|' + (TF===1 ? (lossShadow.total+':'+lossShadow.wins+':'+lossShadow.losses+':'+lossShadow.draws+':'+lossShadow.expiredUnknown+':'+(lossShadow.open?1:0)) : '');
       if (sig === reportSig) return;
       reportSig = sig;
       reportEl.textContent = '';
@@ -6258,6 +6285,14 @@ function __CSPV13VirtualEngine(options) {
           row('LOSS ' + lr + '% | N=' + n + ' | W/L ' + b.wins + '/' + b.losses + ' | ' + b.dir + ' | ' + b.pattern + ' | ' + b.regime + ' | Q' + b.quarter, 'font-size:11px;color:' + (lr>=70?'#f87171':'#fbbf24') + ';');
           if (b.tags) row('Tags: ' + b.tags, 'font-size:10px;color:#94a3b8;padding-left:8px;');
         });
+      }
+      if(TF===1){
+        const sn=lossShadow.wins+lossShadow.losses,wr=sn?Math.round(lossShadow.wins/sn*100):0,lr=sn?Math.round(lossShadow.losses/sn*100):0;
+        row('REVERSE SHADOW MODEL | শুধু Virtual | মূল বট থেকে আলাদা','padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fb923c;');
+        row('বিপরীত দিক | W '+lossShadow.wins+' L '+lossShadow.losses+' D '+lossShadow.draws+' | মোট '+lossShadow.total+' | Loss '+lr+'% | Win '+wr+'% | Unknown '+lossShadow.expiredUnknown+(lossShadow.open?' | ১টি চলমান':' | অপেক্ষায়'),'font-size:11px;color:#e2e8f0;');
+        row('মূল এন্ট্রির একই asset, price ও timestamp | মেয়াদ ৬০ সেকেন্ড | কোনো আসল অর্ডার নয়','font-size:10px;color:#94a3b8;');
+        btnRow([['Reset Reverse Shadow',function(){if(W.confirm('Reset Reverse Shadow history?')){lossShadowReset();renderReport();}}]]);
+        lossShadow.history.slice(-5).reverse().forEach(function(x){const d=new Date(x.entryTime||0),tm=z2(d.getHours())+':'+z2(d.getMinutes())+':'+z2(d.getSeconds());row(tm+' '+x.asset+' | signal '+x.signalDirection+' → '+x.direction+' | '+x.result+(x.priceChange!==undefined?' | Δ '+Number(x.priceChange).toFixed(6):''),'font-size:10px;color:'+(x.result==='LOSS'?'#f87171':x.result==='WIN'?'#4ade80':'#fbbf24')+';');});
       }
       row(TF + ' \u09ae\u09bf\u09a8\u09bf\u099f\u09c7\u09b0 \u0995\u09cd\u09af\u09be\u09a8\u09cd\u09a1\u09c7\u09b2', 'font-size:11px;color:#94a3b8;');
       row('\u09b6\u09c7\u09b7 \u09e8\u09ea \u0998\u09a3\u09cd\u099f\u09be: W ' + w24 + '  L ' + l24 + '  ' + pc(w24, l24), 'font-weight:800;font-size:14px;');
