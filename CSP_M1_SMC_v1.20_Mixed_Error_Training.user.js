@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         CSP M1 SMC Integrated v1.23.0 Score Threshold 20 + Late Entry Lab
+// @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.23.0
+// @version      1.24.0
 // @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -1526,7 +1526,7 @@ function __CSPV13TagEngine(options){
   if(reversed)out.push('FLOW_REVERSED_WITHIN_15S');
   if((direction==='BUY'&&s.m5Trend==='DOWN')||(direction==='SELL'&&s.m5Trend==='UP'))out.push('AGAINST_M5_TREND');
   if(s.lowAtr30)out.push('LOW_ATR');
-  if(Number(s.score)<Number(s.scoreThreshold||0.20)+0.10)out.push('WEAK_CONFIDENCE');
+  if(Number(s.score)<Number(s.scoreThreshold||0.10)+0.10)out.push('WEAK_CONFIDENCE');
   if(!out.length)out.push('UNCLASSIFIED'); return out;
  }
  function classifyWin(aligned){return [aligned?'FLOW_CONFIRMED':'LIKELY_NOISE'];}
@@ -1541,7 +1541,7 @@ function __CSPV13TagEngine(options){
   Object.keys(stats).forEach(tag=>{const s=stats[tag]||{};if(Number(s.LOSS||0)<30)return;const d=definitions[tag];if(!d)return;
    let current=d.current,proposed=d.proposed;
    if(tag==='AGAINST_M5_TREND'){current=Number(config.biasPenalty||0.15);proposed=Math.min(1,Math.round((current+0.05)*100)/100);}
-   if(tag==='WEAK_CONFIDENCE'||tag==='UNCLASSIFIED'){current=Number(config.scoreThreshold||0.20);proposed=Math.min(1,Math.round((current+(tag==='WEAK_CONFIDENCE'?0.05:0.02))*100)/100);}
+   if(tag==='WEAK_CONFIDENCE'||tag==='UNCLASSIFIED'){current=Number(config.scoreThreshold||0.10);proposed=Math.min(1,Math.round((current+(tag==='WEAK_CONFIDENCE'?0.05:0.02))*100)/100);}
    out.push({tag,losses:Number(s.LOSS),threshold:d.threshold,currentValue:current,proposedValue:proposed,reason:d.reason,autoApply:false});
   }); return out;
  }
@@ -1584,7 +1584,7 @@ function __CSPV14SMCLabel(state) {
   state=state||{};
   const f=state.features||{},d=state.decision||{},cfg=state.config||{};
   const score=Number.isFinite(Number(d.score))?Number(d.score):0;
-  const threshold=Number.isFinite(Number(cfg.scoreThreshold))?Number(cfg.scoreThreshold):0.20;
+  const threshold=Number.isFinite(Number(cfg.scoreThreshold))?Number(cfg.scoreThreshold):0.10;
   const status=f.regime==='CHOP'||d.block?'CHOP':(score<threshold?'\u09b8\u09cd\u0995\u09cb\u09b0 \u0995\u09ae':(!d.direction||d.direction==='NONE'?'\u09a6\u09bf\u0995 \u09a8\u09c7\u0987':'\u09aa\u09cd\u09b0\u09b8\u09cd\u09a4\u09c1\u09a4'));
   return 'SMC '+score.toFixed(2)+'/'+threshold.toFixed(2)+' | '+status;
 }
@@ -1621,7 +1621,7 @@ function __CSPV14DebugLine(state,wallNow) {
   const f=state.features||{},d=state.decision||{},cfg=state.config||{},windows=f.tickFlowWindows||{};
   const counts=['5s','10s','20s','30s'].map(k=>k+'='+(Number(windows[k]&&windows[k].tickCount)||0)).join('/');
   const score=Number.isFinite(Number(d.score))?Number(d.score):0;
-  const threshold=Number.isFinite(Number(cfg.scoreThreshold))?Number(cfg.scoreThreshold):0.20;
+  const threshold=Number.isFinite(Number(cfg.scoreThreshold))?Number(cfg.scoreThreshold):0.10;
   return 'clock \u0394 '+clock+' | ticks '+counts+' | SMC '+score.toFixed(2)+'/'+threshold.toFixed(2)+' | last reject '+(state.lastRejectReason||'--');
 }
 /* CSP_V14_DEBUG_LINE_END */
@@ -3388,13 +3388,13 @@ function __CSPV13VirtualEngine(options) {
       if (!shadowLastByAsset || typeof shadowLastByAsset !== 'object' || Array.isArray(shadowLastByAsset)) shadowLastByAsset = {};
       const config = (function () {
         const saved = sGet(CFG_KEY);
-        const defaults = { scoreThreshold: 0.20, cooldownSec: 5, payoutPct: 85, minSamples: 30, biasBonus: 0.10, biasPenalty: 0.15, maxTickGapSec:15, resumeBlockSec:10, weights: { SMC_FVG_OB: 1.0, Trendline_Breakout_Retest: 1.0, Tick_Absorption_Reversal: 0.8 }, enabled: { SMC_FVG_OB: true, Trendline_Breakout_Retest: true, Tick_Absorption_Reversal: true } };
+        const defaults = { scoreThreshold: 0.10, cooldownSec: 5, payoutPct: 85, minSamples: 30, biasBonus: 0.10, biasPenalty: 0.15, maxTickGapSec:15, resumeBlockSec:10, weights: { SMC_FVG_OB: 1.0, Trendline_Breakout_Retest: 1.0, Tick_Absorption_Reversal: 0.8 }, enabled: { SMC_FVG_OB: true, Trendline_Breakout_Retest: true, Tick_Absorption_Reversal: true } };
         if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return defaults;
         if (!saved.weights || typeof saved.weights !== 'object') saved.weights = defaults.weights;
         if (!saved.enabled || typeof saved.enabled !== 'object') saved.enabled = defaults.enabled;
         ['scoreThreshold','cooldownSec','payoutPct','minSamples','biasBonus','biasPenalty'].forEach(function(k){ if(!Number.isFinite(Number(saved[k]))) saved[k]=defaults[k]; });
         // v1.23: migrate the previous default 35% gate to the requested 20% threshold.
-         if (Number(saved.scoreThreshold) === 0.35) saved.scoreThreshold = 0.20;
+         if (Number(saved.scoreThreshold) === 0.20 || Number(saved.scoreThreshold) === 0.35) saved.scoreThreshold = 0.10;
          return Object.assign({},defaults,saved,{weights:Object.assign({},defaults.weights,saved.weights),enabled:Object.assign({},defaults.enabled,saved.enabled)});
       })();
 
@@ -4448,7 +4448,7 @@ function __CSPV13VirtualEngine(options) {
         try {
           const snap=safeSMCState().features||{}, path60=CSP_SMC.TickStore.getPath(sym,priceTs-60000,priceTs);
           const p60=path60.length>1?path60[path60.length-1][1]-path60[0][1]:0;
-          log.entryReasonSnapshot={atr:snap.atr||ev.atr||null,rsi:snap.rsi||ev.rsiV||null,m5Trend:snap.m5Trend||'UNKNOWN',score:Math.abs(ev.score||0),scoreThreshold:Number((safeSMCState().config||{}).scoreThreshold||0.20),priceChange60s:p60,lowAtr30:!!snap.lowAtr30,atrRank:snap.atrRank};
+          log.entryReasonSnapshot={atr:snap.atr||ev.atr||null,rsi:snap.rsi||ev.rsiV||null,m5Trend:snap.m5Trend||'UNKNOWN',score:Math.abs(ev.score||0),scoreThreshold:Number((safeSMCState().config||{}).scoreThreshold||0.10),priceChange60s:p60,lowAtr30:!!snap.lowAtr30,atrRank:snap.atrRank};
           const ci = m1CandleAnalysis();
           const pressure = m1PressureAnalysis();
           log.v16 = 1;
