@@ -1863,8 +1863,11 @@ function __CSPV13VirtualEngine(options) {
       return { p: 0.5 + clamp(praw - 0.5, -0.2, 0.2), n: tm.n, nm: mm.n };
     }
     function aiTrust(type) {
-      // Learning predictions are report-only; never add an ML vote to a trading signal.
-      return 0;
+      // M1 learning predictions are report-only; preserve the legacy 3M/5M model path.
+      if (TF === 1) return 0;
+      const a = M.ai[type];
+      if (!a || a.n < CFG.AI_MIN_N || a.acc < CFG.AI_MIN_ACC) return 0;
+      return clamp((a.acc - 0.5) / 0.06, 0.2, 1);
     }
 
     // ---------- live tick measurements (time windows scale with the candle length) ----------
