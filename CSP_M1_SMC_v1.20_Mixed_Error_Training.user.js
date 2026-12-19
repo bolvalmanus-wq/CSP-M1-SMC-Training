@@ -6331,7 +6331,7 @@ function __CSPV13VirtualEngine(options) {
         const lateN=lateShadow.wins+lateShadow.losses,lateLossRate=lateN?Math.round(lateShadow.losses/lateN*100):0,lateWinRate=lateN?Math.round(lateShadow.wins/lateN*100):0;
         row('LATE REVERSE SHADOW | Virtual only | ১০ সেকেন্ড দেরিতে এন্ট্রি','padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#c084fc;');
         row('W '+lateShadow.wins+' L '+lateShadow.losses+' D '+lateShadow.draws+' | মোট '+lateShadow.total+' | Loss '+lateLossRate+'% | Win '+lateWinRate+'% | Unknown '+lateShadow.expiredUnknown+(lateShadow.open?' | চলমান':' | অপেক্ষায়'),'font-size:11px;color:#e2e8f0;');
-        row('সিগন্যালের ১০ সেকেন্ড পরে বিপরীত Virtual দিক; সেই দেরির দাম থেকে আরও ৬০ সেকেন্ডে ফল। আসল অর্ডার নয়।','font-size:10px;color:#94a3b8;');
+        row('সিগন্যালের ১০ সেকেন্ড পরে Lab-নির্বাচিত Virtual দিক; সেই দেরির দাম থেকে আরও ৬০ সেকেন্ডে ফল। আসল অর্ডার নয়।','font-size:10px;color:#94a3b8;');
         btnRow([['Reset Late Shadow',function(){if(W.confirm('Reset Late Reverse Shadow history?')){lateShadowReset();renderReport();}}]]);
         lateShadow.history.slice(-5).reverse().forEach(function(x){const d=new Date(x.entryTime||0),tm=z2(d.getHours())+':'+z2(d.getMinutes())+':'+z2(d.getSeconds());row(tm+' '+x.asset+' | '+(x.direction||'--')+' delayed | '+x.result+(x.priceChange!==undefined?' | Δ '+Number(x.priceChange).toFixed(6):''),'font-size:10px;color:'+(x.result==='LOSS'?'#f87171':x.result==='WIN'?'#4ade80':'#fbbf24')+';');});
       }
