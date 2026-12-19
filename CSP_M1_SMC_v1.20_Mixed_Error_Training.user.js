@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.27.0
+// @version      1.28.0
 // @description M1 outcome-journal mode; ML cannot influence trading decisions
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -1399,9 +1399,12 @@
     function lossShadowReset(){lossShadow.wins=0;lossShadow.losses=0;lossShadow.draws=0;lossShadow.expiredUnknown=0;lossShadow.total=0;lossShadow.open=null;lossShadow.history=[];lossShadowSave();}
     // Delayed opposite-direction weakness lab. Virtual only; never controls broker orders.
     const LOSS_LATE_KEY='csp_m1_late_reverse_shadow_v1',lateSaved=sGet(LOSS_LATE_KEY)||{};
+    const WRONG_LAB_KEY='csp_m1_wrong_entry_lab_v1',wrongLabSaved=sGet(WRONG_LAB_KEY)||{};
+    const wrongEntryLab={enabled:!!wrongLabSaved.enabled,reverse:!!wrongLabSaved.reverse,rate:0.75};
+    function wrongEntryLabSave(){sSet(WRONG_LAB_KEY,wrongEntryLab);reportSig='';}
     const lateShadow={wins:Number(lateSaved.wins)||0,losses:Number(lateSaved.losses)||0,draws:Number(lateSaved.draws)||0,expiredUnknown:Number(lateSaved.expiredUnknown)||0,total:Number(lateSaved.total)||0,open:lateSaved.open&&typeof lateSaved.open==='object'?lateSaved.open:null,history:Array.isArray(lateSaved.history)?lateSaved.history.slice(-300):[]};
     function lateShadowSave(){sSet(LOSS_LATE_KEY,lateShadow);reportSig='';}
-    function lateShadowOpen(signalDir,asset,price,ts){if(TF!==1||lateShadow.open||(signalDir!=='BUY'&&signalDir!=='SELL'))return;const p=Number(price),t=Number(ts);if(!Number.isFinite(p)||!Number.isFinite(t)||!asset)return;lateShadow.open={asset:String(asset),signalDirection:signalDir,direction:signalDir==='BUY'?'SELL':'BUY',delayedEntryTime:t+10000,entryPrice:null,targetTime:null};lateShadowSave();}
+    function lateShadowOpen(signalDir,asset,price,ts){if(TF!==1||!wrongEntryLab.enabled||lateShadow.open||(signalDir!=='BUY'&&signalDir!=='SELL'))return;const p=Number(price),t=Number(ts);if(!Number.isFinite(p)||!Number.isFinite(t)||!asset)return;const flip=wrongEntryLab.reverse||Math.random()<wrongEntryLab.rate;const virtualDir=flip?(signalDir==='BUY'?'SELL':'BUY'):signalDir;lateShadow.open={asset:String(asset),signalDirection:signalDir,direction:virtualDir,wrongEntry:flip,delayedEntryTime:t+10000,entryPrice:null,targetTime:null};lateShadowSave();}
     function lateShadowSettle(){
       if(TF!==1||!lateShadow.open)return;const r=lateShadow.open;let store,xt;try{store=CSP_SMC&&CSP_SMC.TickStore;}catch(e){}if(!store||!store.getTickAtOrAfter)return;
       if(!Number.isFinite(Number(r.entryPrice))){try{xt=store.getTickAtOrAfter(r.asset,Number(r.delayedEntryTime));}catch(e){}
@@ -6322,8 +6325,11 @@ function __CSPV13VirtualEngine(options) {
         row('মূল এন্ট্রির একই asset, price ও timestamp | মেয়াদ ৬০ সেকেন্ড | কোনো আসল অর্ডার নয়','font-size:10px;color:#94a3b8;');
         btnRow([['Reset Reverse Shadow',function(){if(W.confirm('Reset Reverse Shadow history?')){lossShadowReset();renderReport();}}]]);
         lossShadow.history.slice(-5).reverse().forEach(function(x){const d=new Date(x.entryTime||0),tm=z2(d.getHours())+':'+z2(d.getMinutes())+':'+z2(d.getSeconds());row(tm+' '+x.asset+' | signal '+x.signalDirection+' → '+x.direction+' | '+x.result+(x.priceChange!==undefined?' | Δ '+Number(x.priceChange).toFixed(6):''),'font-size:10px;color:'+(x.result==='LOSS'?'#f87171':x.result==='WIN'?'#4ade80':'#fbbf24')+';');});
+        row('WRONG ENTRY LAB | Virtual only | ৭৫% ভুল দিক','padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#f0abfc;');
+        row('Lab: '+(wrongEntryLab.enabled?'ON':'OFF')+' | Mode: '+(wrongEntryLab.reverse?'FORCE REVERSE':'75% RANDOM FLIP')+' | Rate: 75% | লাইভ সিগন্যাল/অর্ডার অপরিবর্তিত','font-size:11px;color:#e2e8f0;');
+        btnRow([[wrongEntryLab.enabled?'Wrong Lab OFF':'Wrong Lab ON',function(){wrongEntryLab.enabled=!wrongEntryLab.enabled;wrongEntryLabSave();renderReport();}], [wrongEntryLab.reverse?'Random 75%':'Force Reverse',function(){wrongEntryLab.reverse=!wrongEntryLab.reverse;wrongEntryLabSave();renderReport();}]]);
         const lateN=lateShadow.wins+lateShadow.losses,lateLossRate=lateN?Math.round(lateShadow.losses/lateN*100):0,lateWinRate=lateN?Math.round(lateShadow.wins/lateN*100):0;
-        row('LATE REVERSE SHADOW | Virtual only | ১০ সেকেন্ড দেরিতে বিপরীত এন্ট্রি','padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#c084fc;');
+        row('LATE REVERSE SHADOW | Virtual only | ১০ সেকেন্ড দেরিতে এন্ট্রি','padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#c084fc;');
         row('W '+lateShadow.wins+' L '+lateShadow.losses+' D '+lateShadow.draws+' | মোট '+lateShadow.total+' | Loss '+lateLossRate+'% | Win '+lateWinRate+'% | Unknown '+lateShadow.expiredUnknown+(lateShadow.open?' | চলমান':' | অপেক্ষায়'),'font-size:11px;color:#e2e8f0;');
         row('সিগন্যালের ১০ সেকেন্ড পরে বিপরীত Virtual দিক; সেই দেরির দাম থেকে আরও ৬০ সেকেন্ডে ফল। আসল অর্ডার নয়।','font-size:10px;color:#94a3b8;');
         btnRow([['Reset Late Shadow',function(){if(W.confirm('Reset Late Reverse Shadow history?')){lateShadowReset();renderReport();}}]]);
