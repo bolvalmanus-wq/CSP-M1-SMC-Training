@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         CSP M1 SMC Integrated v1.19.0 AutoClick Tracker
+// @name         CSP M1 SMC Integrated v1.21.0 Virtual Timing Lab
 // @namespace local.signal.scanner.v18
-// @version      1.20.0
+// @version      1.21.0
 // @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -498,7 +498,7 @@
     let lastSnapEs = -1;
 
     // v16: isolated 1-minute intelligence/next-candle learner. Never loaded or written for 3M/5M.
-    const M1X = { PENDING: 'sig1m16_m1_next_pending', SAMPLES: 'sig1m16_m1_next_samples', SAMPLE_META: 'sig1m16_m1_next_samples_meta', MODEL: 'sig1m16_m1_next_model', SHADOW: 'sig1m16_m1_shadow', REVIEW: 'sig1m16_m1_review', PRESSURE_MODEL: 'sig1m165_pressure_model', MISTAKES: 'sig1m165_mistakes', MISTAKE_REVIEW: 'sig1m165_mistake_review', LAST_MISTAKE: 'sig1m165_last_mistake', ENTRY_TIME: 'sig1m167_entry_time_samples', TIMING_PENDING: 'sig1m168_timing_pending', TIMING_SAMPLES: 'sig1m168_timing_samples', PENDING_ADVICE: 'sig1m168_pending_advice' };
+    const M1X = { PENDING: 'sig1m16_m1_next_pending', SAMPLES: 'sig1m16_m1_next_samples', SAMPLE_META: 'sig1m16_m1_next_samples_meta', MODEL: 'sig1m16_m1_next_model', SHADOW: 'sig1m16_m1_shadow', REVIEW: 'sig1m16_m1_review', PRESSURE_MODEL: 'sig1m165_pressure_model', MISTAKES: 'sig1m165_mistakes', MISTAKE_REVIEW: 'sig1m165_mistake_review', LAST_MISTAKE: 'sig1m165_last_mistake', ENTRY_TIME: 'sig1m167_entry_time_samples', TIMING_PENDING: 'sig1m168_timing_pending', TIMING_SAMPLES: 'sig1m168_timing_samples', TIMING_LAB_PENDING: 'sig1m121_timing_lab_pending', TIMING_LAB_SAMPLES: 'sig1m121_timing_lab_samples', PENDING_ADVICE: 'sig1m168_pending_advice' };
     function m1LoadSampleChunks() {
       const meta=sGet(M1X.SAMPLE_META);
       if(meta && isFinite(meta.chunks) && meta.chunks>=0) {
@@ -522,6 +522,10 @@
     let m1EntryTimeSamples = TF === 1 ? (sGet(M1X.ENTRY_TIME) || []) : [];
     let m1TimingPending = TF === 1 ? (sGet(M1X.TIMING_PENDING) || []) : [];
     let m1TimingSamples = TF === 1 ? (sGet(M1X.TIMING_SAMPLES) || []) : [];
+    let m1TimingLabPending = TF === 1 ? (sGet(M1X.TIMING_LAB_PENDING) || []) : [];
+    let m1TimingLabSamples = TF === 1 ? (sGet(M1X.TIMING_LAB_SAMPLES) || []) : [];
+    let m1TimingLabCandle = 0;
+    let m1TimingLabDir = '';
     let m1PendingAdvice = TF === 1 ? (sGet(M1X.PENDING_ADVICE) || null) : null;
     let m1SnapCandle = 0;
     if (!Array.isArray(m1NextPending)) m1NextPending = [];
@@ -535,6 +539,9 @@
     if (!Array.isArray(m1TimingPending)) m1TimingPending = [];
     m1TimingPending = m1TimingPending.filter(function(q){return q && isFinite(q.entryTime) && q.symbol;});
     if (!Array.isArray(m1TimingSamples)) m1TimingSamples = [];
+    if (!Array.isArray(m1TimingLabPending)) m1TimingLabPending = [];
+    m1TimingLabPending = m1TimingLabPending.filter(function(q){return q && isFinite(q.entryTime) && isFinite(q.targetTime) && q.symbol;});
+    if (!Array.isArray(m1TimingLabSamples)) m1TimingLabSamples = [];
     if (!m1NextModel || !Array.isArray(m1NextModel.w) || m1NextModel.w.length !== 8) m1NextModel = { w: [0,0,0,0,0,0,0,0], n: 0, correct: 0, last: 0 };
     if (!m1PressureModel || !Array.isArray(m1PressureModel.w) || m1PressureModel.w.length !== 7) m1PressureModel = { w:[0,0,0,0,0,0,0], n:0, correct:0, last:0 };
     function m1SaveLearning(forceAll) {
@@ -572,6 +579,8 @@
           sSet(M1X.ENTRY_TIME, m1EntryTimeSamples);
           sSet(M1X.TIMING_PENDING, m1TimingPending.slice(-2000));
           sSet(M1X.TIMING_SAMPLES, m1TimingSamples.slice(-8000));
+          sSet(M1X.TIMING_LAB_PENDING, m1TimingLabPending.slice(-2000));
+          sSet(M1X.TIMING_LAB_SAMPLES, m1TimingLabSamples.slice(-6000));
           sSet(M1X.PENDING_ADVICE, m1PendingAdvice);
           m1SlowSaveCounter=0;
         }
@@ -1025,6 +1034,96 @@
         if(m1TimingPending.length>2000) m1TimingPending=m1TimingPending.slice(-2000);
       } catch(e) { try { console.warn('M1 timing shadow capture',e); } catch(_) {} }
     }
+    // v1.21: three independent 16-second counterfactual entry-time probes.
+    // These records are strictly shadow-only: they never call startTrade, virtualOpen,
+    // AUTO-CLICK, or any broker/order API. The SMC direction is frozen per candle
+    // so Early/Delayed/Exhaustion compare timing against the same observed signal.
+    function m1TimingLabCapture(ev) {
+      if (TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || !ev.dir || !activeSym) return;
+      try {
+        const elapsed = Math.max(0, Math.min(59, Math.floor((srvNow() - cur.t) / 1000)));
+        const left = Math.max(1, 60 - elapsed);
+        let phase = '';
+        if (left <= 45 && left >= 41) phase = 'EARLY';
+        else if (left <= 30 && left >= 26) phase = 'DELAYED';
+        else if (left <= 18 && left >= 14) phase = 'EXHAUSTION';
+        if (!phase) return;
+        if (m1TimingLabCandle !== cur.t) {
+          m1TimingLabCandle = cur.t;
+          m1TimingLabDir = '';
+        }
+        if (!m1TimingLabDir) m1TimingLabDir = ev.dir;
+        const already = m1TimingLabPending.some(function(q){return q && q.candle===cur.t && q.phase===phase;}) ||
+          m1TimingLabSamples.some(function(q){return q && q.candle===cur.t && q.phase===phase;});
+        if (already) return;
+        const entryTime = Number(priceTs);
+        if (!isFinite(entryTime) || entryTime <= 0 || !isFinite(Number(price))) return;
+        const row = {
+          id:'m1tl_'+cur.t+'_'+phase+'_'+String(activeSym).slice(0,16),
+          candle:cur.t, phase:phase, symbol:activeSym, direction:m1TimingLabDir,
+          observedDirection:ev.dir, entryTime:entryTime, targetTime:entryTime+16000,
+          entryPrice:Number(price), left:left, elapsed:elapsed, score:r3(ev.score||0),
+          regime:ev.regime||'NA', trend:ev.trend||'NA', canTrade:!!ev.canTrade,
+          payout:payout(), status:'PENDING', createdAt:srvNow()
+        };
+        m1TimingLabPending.push(row);
+        if (m1TimingLabPending.length > 2000) m1TimingLabPending=m1TimingLabPending.slice(-2000);
+        sSet(M1X.TIMING_LAB_PENDING,m1TimingLabPending);
+      } catch(e) { try { console.warn('M1 virtual timing lab capture',e); } catch(_) {} }
+    }
+    function m1TimingLabSettle() {
+      if (TF !== 1 || !m1TimingLabPending.length) return;
+      try {
+        const store = CSP_SMC && CSP_SMC.TickStore;
+        if (!store || typeof store.getTickAtOrAfter !== 'function') return;
+        const now = srvNow(), keep = [];
+        let changed = false;
+        m1TimingLabPending.forEach(function(q) {
+          let xt = null;
+          try { xt = store.getTickAtOrAfter(q.symbol, Number(q.targetTime)); } catch(_) {}
+          if (xt && isFinite(Number(xt.timestamp)) && isFinite(Number(xt.price)) &&
+              Number(xt.timestamp) <= Number(q.targetTime) + 5000) {
+            const delta = Number(xt.price) - Number(q.entryPrice);
+            const result = delta === 0 ? 'DRAW' :
+              (((q.direction === 'BUY' && delta > 0) || (q.direction === 'SELL' && delta < 0)) ? 'WIN' : 'LOSS');
+            m1TimingLabSamples.push({
+              id:q.id,candle:q.candle,phase:q.phase,symbol:q.symbol,direction:q.direction,
+              entryTime:q.entryTime,entryPrice:q.entryPrice,targetTime:q.targetTime,
+              exitTime:Number(xt.timestamp),exitPrice:Number(xt.price),priceChange:delta,
+              left:q.left,elapsed:q.elapsed,score:q.score,regime:q.regime,trend:q.trend,
+              canTrade:q.canTrade,payout:q.payout,result:result,settledAt:now,shadow:true
+            });
+            changed = true;
+          } else if (now >= Number(q.targetTime) + 180000) {
+            m1TimingLabSamples.push({
+              id:q.id,candle:q.candle,phase:q.phase,symbol:q.symbol,direction:q.direction,
+              entryTime:q.entryTime,entryPrice:q.entryPrice,targetTime:q.targetTime,
+              left:q.left,elapsed:q.elapsed,score:q.score,regime:q.regime,trend:q.trend,
+              canTrade:q.canTrade,payout:q.payout,result:'EXPIRED_UNKNOWN',settledAt:now,
+              shadow:true,reason:'No valid tick near the 16-second target'
+            });
+            changed = true;
+          } else keep.push(q);
+        });
+        if (changed || keep.length !== m1TimingLabPending.length) {
+          m1TimingLabPending = keep;
+          if (m1TimingLabSamples.length > 6000) m1TimingLabSamples=m1TimingLabSamples.slice(-6000);
+          sSet(M1X.TIMING_LAB_PENDING,m1TimingLabPending);
+          sSet(M1X.TIMING_LAB_SAMPLES,m1TimingLabSamples);
+        }
+      } catch(e) { try { console.warn('M1 virtual timing lab settlement',e); } catch(_) {} }
+    }
+    function m1TimingLabStats(phase) {
+      const rows=m1TimingLabSamples.filter(function(q){return q && q.phase===phase;});
+      const wins=rows.filter(function(q){return q.result==='WIN';}).length;
+      const losses=rows.filter(function(q){return q.result==='LOSS';}).length;
+      const draws=rows.filter(function(q){return q.result==='DRAW';}).length;
+      const unknown=rows.filter(function(q){return q.result==='EXPIRED_UNKNOWN';}).length;
+      const decided=wins+losses+draws;
+      return {phase:phase,total:rows.length,wins:wins,losses:losses,draws:draws,unknown:unknown,
+        lossRate:(wins+losses)?losses/(wins+losses):null,decided:decided};
+    }
+
     function m1BuildTimingReview() {
       if(TF!==1) return [];
       const groups={};
@@ -5468,7 +5567,11 @@ function __CSPV13VirtualEngine(options) {
       watch = ev;
       if (TF === 1) {
       }
+      if (TF === 1) {
+        try { m1TimingLabSettle(); } catch (m1LabSettleErr) { /* isolated shadow observer */ }
+      }
       if (TF === 1 && ev.ready) {
+        try { m1TimingLabCapture(ev); } catch (m1LabCaptureErr) { /* isolated shadow observer */ }
         try { m1CaptureTiming(ev); } catch (m1TimingErr) { /* isolated timing observer */ }
         try { m1CaptureNext(ev, ev.candleIntel1m || m1CandleAnalysis()); }
         catch (m1e) { /* isolated observer: never interrupt legacy scanner */ }
@@ -5984,7 +6087,7 @@ function __CSPV13VirtualEngine(options) {
 
     function renderReport() {
       const last = logs.length ? logs[logs.length - 1] : null;
-      const sig = TF + '|' + logs.length + '|' + mixedTraining.sequence + '|' + mixedTraining.outcomes.length + '|' + mixedTraining.enabled + '|' + openHour + '|' + mistOpen + '|' + (last ? last.ts + last.res : '') + '|' + Math.round(payout() * 100) + '|' + aiNote + '|' + ADV.hist.length + '|' + (stats.imm[0] + stats.imm[1]) + '|' + periods.length + '|' + stats.t0 + '|' + (TF===1 ? (m1TimingSamples.length + ':' + m1TimingPending.length + ':' + (m1PendingAdvice?1:0)) : '') + '|' + (TF===1 ? mistCount() : '');
+      const sig = TF + '|' + logs.length + '|' + mixedTraining.sequence + '|' + mixedTraining.outcomes.length + '|' + mixedTraining.enabled + '|' + openHour + '|' + mistOpen + '|' + (last ? last.ts + last.res : '') + '|' + Math.round(payout() * 100) + '|' + aiNote + '|' + ADV.hist.length + '|' + (stats.imm[0] + stats.imm[1]) + '|' + periods.length + '|' + stats.t0 + '|' + (TF===1 ? (m1TimingSamples.length + ':' + m1TimingPending.length + ':' + m1TimingLabSamples.length + ':' + m1TimingLabPending.length + ':' + (m1PendingAdvice?1:0)) : '') + '|' + (TF===1 ? mistCount() : '');
       if (sig === reportSig) return;
       reportSig = sig;
       reportEl.textContent = '';
@@ -6105,6 +6208,14 @@ function __CSPV13VirtualEngine(options) {
       }
 
       if(TF===1) {
+        row('VIRTUAL TIMING LAB (16s expiry) | completed '+m1TimingLabSamples.length+' | pending '+m1TimingLabPending.length+' | live orders: NONE', 'padding:7px 4px 2px;border-top:1px solid #475569;font-size:11px;font-weight:800;color:#7dd3fc;');
+        row('৯০% ভুলের লক্ষ্যটি শুধু পর্যবেক্ষণযোগ্য লক্ষ্য; ফলাফল প্রকৃত tick-price থেকে গণনা হয়, জোর করে LOSS বানানো হয় না।', 'font-size:10px;color:#94a3b8;');
+        [['EARLY','Early (45–41s left)'],['DELAYED','Delayed (30–26s left)'],['EXHAUSTION','Exhaustion (18–14s left)']].forEach(function(item){
+          const st=m1TimingLabStats(item[0]);
+          const rate=st.lossRate===null?'নমুনা নেই':Math.round(st.lossRate*100)+'% LOSS';
+          row(item[1]+': '+rate+' | W/L/D '+st.wins+'/'+st.losses+'/'+st.draws+' | Unknown '+st.unknown+' | n='+st.decided, 'font-size:11px;color:#cbd5e1;');
+        });
+        row('তিনটি পর্যবেক্ষণ একই candle-এর প্রথম পাওয়া SMC direction ধরে; প্রতিটি hypothetical entry 16s পরে tick-price দিয়ে settle হয়।', 'font-size:10px;color:#94a3b8;');
         const timingReview=m1BuildTimingReview();
         row('M1 Smart Timing Shadow: '+m1TimingSamples.length+' \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09aa\u09b0\u09cd\u09af\u09ac\u09c7\u0995\u09cd\u09b7\u09a3 | pending '+m1TimingPending.length, 'padding:6px 4px 2px;border-top:1px solid #334155;font-size:11px;color:#cbd5e1;');
         timingReview.filter(function(g){return g.bucket.indexOf('|')<0;}).forEach(function(g){
