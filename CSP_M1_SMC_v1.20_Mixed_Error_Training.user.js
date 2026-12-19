@@ -1336,6 +1336,49 @@
     function mixedReset(){mixedTraining.sequence=0;mixedTraining.outcomes=[];mixedSave();}
     function mixedIsActive(){return !!mixedTraining.enabled&&TF===1;}
     function mixedStats(){const a=mixedTraining.outcomes,w=a.filter(x=>x.result==='WIN').length,l=a.filter(x=>x.result==='LOSS').length,d=a.filter(x=>x.result==='DRAW').length;return {wins:w,losses:l,draws:d,total:a.length,wr:(w+l)?w/(w+l):0};}
+    // v1.0 Loss Learning Lab: outcome analytics only. It never changes live direction or submits orders.
+    const LOSS_LAB_KEY = 'csp_m1_loss_learning_lab_v1';
+    const lossLabSaved = sGet(LOSS_LAB_KEY) || {};
+    const lossLab = {
+      samples: Array.isArray(lossLabSaved.samples) ? lossLabSaved.samples.slice(-2500) : [],
+      buckets: lossLabSaved.buckets && typeof lossLabSaved.buckets === 'object' ? lossLabSaved.buckets : {}
+    };
+    function lossLabFingerprint(e) {
+      const snap = e.entryReasonSnapshot || {};
+      const tags = (Array.isArray(e.reasonTags) ? e.reasonTags : []).slice().sort().join(',');
+      const pattern = String(e.entryPattern || snap.pattern || snap.candlePattern || 'UNKNOWN').slice(0, 40);
+      const dir = e.dir === 'BUY' || e.dir === 'SELL' ? e.dir : 'NA';
+      const ts = Number(e.entryTime || e.ts || Date.now());
+      const quarter = Math.floor(new Date(ts).getMinutes() / 15);
+      const regime = String(snap.regime || snap.marketRegime || e.marketRegime || 'NA').slice(0, 20);
+      return { key: [dir, pattern, regime, 'Q' + quarter, tags || 'NO_TAG'].join('|'), dir:dir, pattern:pattern, regime:regime, quarter:quarter, tags:tags };
+    }
+    function lossLabRecord(e) {
+      if (TF !== 1 || !e || (e.res !== 'WIN' && e.res !== 'LOSS') || e.approx) return;
+      const fp = lossLabFingerprint(e);
+      let b = lossLab.buckets[fp.key];
+      if (!b) b = lossLab.buckets[fp.key] = { key:fp.key, dir:fp.dir, pattern:fp.pattern, regime:fp.regime, quarter:fp.quarter, tags:fp.tags, wins:0, losses:0, updated:0 };
+      if (e.res === 'LOSS') b.losses++; else b.wins++;
+      b.updated = Number(e.exitTime || e.ts || Date.now());
+      lossLab.samples.push({ ts:b.updated, key:fp.key, result:e.res, dir:fp.dir, pattern:fp.pattern, regime:fp.regime, quarter:fp.quarter, tags:fp.tags });
+      if (lossLab.samples.length > 2500) lossLab.samples.splice(0, lossLab.samples.length - 2500);
+      const keys = Object.keys(lossLab.buckets);
+      if (keys.length > 300) {
+        keys.sort(function(a,c){ return Number(lossLab.buckets[a].updated||0)-Number(lossLab.buckets[c].updated||0); });
+        keys.slice(0, keys.length - 300).forEach(function(k){ delete lossLab.buckets[k]; });
+      }
+      sSet(LOSS_LAB_KEY, lossLab);
+      reportSig = '';
+    }
+    function lossLabTopBuckets() {
+      return Object.keys(lossLab.buckets).map(function(k){ return lossLab.buckets[k]; })
+        .filter(function(b){ return (b.wins + b.losses) >= 5; })
+        .sort(function(a,b){ const ar=a.losses/(a.wins+a.losses), br=b.losses/(b.wins+b.losses); return br-ar || (b.wins+b.losses)-(a.wins+a.losses); })
+        .slice(0,8);
+    }
+    function lossLabReset() {
+      lossLab.samples=[]; lossLab.buckets={}; sSet(LOSS_LAB_KEY,lossLab); reportSig='';
+    }
     const VIRTUAL_KEY = 'sig1m_virtual_engine_v1';
     const VIRTUAL_DEFAULTS = { cooldownSec: 5, payoutPct: 85, wins: 0, losses: 0, draws: 0, expiredUnknown: 0, total: 0, netPL: 0, open: null, cooldownUntil: 0, history: [] };
     const rawVirtualState = sGet(VIRTUAL_KEY);
@@ -4374,6 +4417,7 @@ function __CSPV13VirtualEngine(options) {
       }
       if (e.entryLocation && typeof e.entryLocation === 'object') e.entryLocation.result = e.res;
       logs.push(e);
+      if (TF === 1) { try { lossLabRecord(e); } catch (lossLabErr) { runtimeLog('warn', 'Loss Learning Lab record failed', lossLabErr); } }
       try { CSP_SMC.journalOutcome(e); } catch (journalOutcomeError) { e.smcJournalError = String(journalOutcomeError && journalOutcomeError.message || journalOutcomeError); }
       if (TF === 1) { try { m1RecordOutcome(e); } catch (m1ReviewErr) { aiNote = 'M1 \u09ad\u09c1\u09b2 \u09ac\u09bf\u09b6\u09cd\u09b2\u09c7\u09b7\u09a3 \u09a4\u09cd\u09b0\u09c1\u099f\u09bf: ' + (m1ReviewErr.message || m1ReviewErr); } }
       // v1.10: persist the losing entry's signature so the loss-memory veto can block repeats.
@@ -6200,6 +6244,19 @@ function __CSPV13VirtualEngine(options) {
           row(fmtTime(ed)+' '+(x.asset||'M1')+' | signal '+x.signalDir+' ('+decisionOK+') → virtual '+x.tradeDir+' ('+tradeOK+') | '+(x.deliberateError?'REVERSED':'CONTROL')+' | #'+(x.cycleIndex+1),'font-size:11px;color:#fbbf24;');
           row('Entry '+Number(x.entryPrice||0)+' @ '+fmtTime(ed)+' → Exit '+(x.exitPrice==null?'--':x.exitPrice)+' @ '+fmtTime(xd)+' | Δ '+(Number(x.priceChange||0)>=0?'+':'')+Number(x.priceChange||0),'font-size:11px;color:#cbd5e1;padding-left:8px;');
           row('Decision source: '+(x.entryReason||'not captured')+' | Pattern: '+(x.entryPattern||'UNKNOWN')+' | '+(x.entryAnalysis&&x.entryAnalysis.trend10?'Trend '+x.entryAnalysis.trend10:'analysis snapshot saved'),'font-size:10px;color:#94a3b8;padding-left:8px;');
+        });
+      }
+      if (TF === 1) {
+        const lb = lossLabTopBuckets();
+        const totalLossSamples = lossLab.samples.length;
+        row('LOSS LEARNING LAB | outcome-pattern journal only | samples ' + totalLossSamples + ' | buckets ' + Object.keys(lossLab.buckets).length, 'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fbbf24;');
+        row('এটি ফলাফল থেকে ব্যর্থতার প্যাটার্ন শেখে; লাইভ BUY/SELL বা অর্ডার পরিবর্তন করে না।', 'font-size:10px;color:#94a3b8;');
+        btnRow([['Reset Loss Lab',function(){if(W.confirm('Reset Loss Learning Lab history?')){lossLabReset();renderReport();}}]]);
+        if (!lb.length) row('পর্যাপ্ত নমুনা নেই — অন্তত একই প্যাটার্নে ৫টি WIN/LOSS ফলাফল প্রয়োজন।', 'font-size:11px;color:#94a3b8;');
+        lb.forEach(function(b){
+          const n=b.wins+b.losses, lr=n?Math.round(b.losses/n*100):0;
+          row('LOSS ' + lr + '% | N=' + n + ' | W/L ' + b.wins + '/' + b.losses + ' | ' + b.dir + ' | ' + b.pattern + ' | ' + b.regime + ' | Q' + b.quarter, 'font-size:11px;color:' + (lr>=70?'#f87171':'#fbbf24') + ';');
+          if (b.tags) row('Tags: ' + b.tags, 'font-size:10px;color:#94a3b8;padding-left:8px;');
         });
       }
       row(TF + ' \u09ae\u09bf\u09a8\u09bf\u099f\u09c7\u09b0 \u0995\u09cd\u09af\u09be\u09a8\u09cd\u09a1\u09c7\u09b2', 'font-size:11px;color:#94a3b8;');
