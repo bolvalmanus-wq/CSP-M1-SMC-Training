@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.19.0 AutoClick Tracker
 // @namespace local.signal.scanner.v18
-// @version      1.19.0
+// @version      1.20.0
 // @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -6484,19 +6484,4 @@ function __CSPV13VirtualEngine(options) {
       };
     }
   }
-})();// ==UserScript==
-// @name         New Userscript
-// @namespace    http://tampermonkey.net/
-// @version      2026-12-16
-// @description  try to take over the world!
-// @author       You
-// @match        https://*/*
-// @icon         data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==
-// @grant        none
-// ==/UserScript==
-
-(function() {
-    'use strict';
-
-    // Your code here...
-})()
+})();
