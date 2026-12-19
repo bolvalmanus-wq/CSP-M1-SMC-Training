@@ -6322,14 +6322,15 @@ function __CSPV13VirtualEngine(options) {
       const lossesAll = L5.filter(function (e) { return e.res === 'LOSS'; });
       const cnt = {};
       lossesAll.forEach(function (e) { (e.why || []).forEach(function (t) { cnt[t] = (cnt[t] || 0) + 1; }); });
-      row('\u2718 \u09ad\u09c1\u09b2: ' + lossesAll.length + '\u099f\u09bf' + (L5.length ? ' (' + Math.round(lossesAll.length / L5.length * 100) + '%)' : '') + (mistOpen ? '   \u25BE \u09a4\u09be\u09b2\u09bf\u0995\u09be' : '   \u25B8 \u09a4\u09be\u09b2\u09bf\u0995\u09be'),
+      const resolvedMistakes = lossesAll.length + L5.filter(function(e){return e.res==='WIN';}).length;
+      row('\u2718 \u09ad\u09c1\u09b2: ' + lossesAll.length + '\u099f\u09bf' + (resolvedMistakes ? ' (' + Math.round(lossesAll.length / resolvedMistakes * 100) + '% of WIN+LOSS)' : '') + (mistOpen ? '   \u25BE \u09a4\u09be\u09b2\u09bf\u0995\u09be' : '   \u25B8 \u09a4\u09be\u09b2\u09bf\u0995\u09be'),
         'padding:7px 4px;border-top:1px solid #334155;font-weight:800;color:#fca5a5;cursor:pointer;',
         function () { mistOpen = !mistOpen; reportSig = ''; });
-      const top3 = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3);
-      if (top3.length) row('\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0995\u09be\u09b0\u09a3: ' + top3.map(function (k) { return (MIST[k] || k) + ' ' + cnt[k]; }).join(' | '), 'font-size:11px;color:#fecaca;');
-      const ws = weakSpots(L5);
-      if (ws.length) row('\u09a6\u09c1\u09b0\u09cd\u09ac\u09b2 \u099c\u09be\u09af\u09bc\u0997\u09be: ' + ws.join(' | '), 'font-size:11px;color:#fecaca;margin-bottom:2px;');
       if (mistOpen) {
+        const top3 = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3);
+        if (top3.length) row('\u09aa\u09cd\u09b0\u09a7\u09be\u09a8 \u0995\u09be\u09b0\u09a3: ' + top3.map(function (k) { return (MIST[k] || k) + ' ' + cnt[k]; }).join(' | '), 'font-size:11px;color:#fecaca;');
+        const ws = weakSpots(L5);
+        if (ws.length) row('\u09a6\u09c1\u09b0\u09cd\u09ac\u09b2 \u099c\u09be\u09af\u09bc\u0997\u09be: ' + ws.join(' | '), 'font-size:11px;color:#fecaca;margin-bottom:2px;');
         lossesAll.slice(-20).reverse().forEach(function (e) {
           row(hm(e.ts) + ' ' + (e.type === 'BUY' ? '\u25B2' : '\u25BC') + ' ' + (e.tier === 3 ? 'S' : (e.tier === 2 ? 'M' : 'N')) + ' \u09b8\u09cd\u0995\u09cb\u09b0 ' + (e.score || 0).toFixed(1) + ' ' + (REG[e.reg] || '') + ' | ' + (e.why || []).map(function (t) { return MIST[t] || t; }).join(', '),
             'padding:2px 4px 2px 10px;font-size:11px;color:#fecaca;');
