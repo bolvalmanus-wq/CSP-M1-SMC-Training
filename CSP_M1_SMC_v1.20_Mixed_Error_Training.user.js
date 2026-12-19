@@ -6235,7 +6235,7 @@ function __CSPV13VirtualEngine(options) {
       const pc = function (w, l) { return (w + l) ? Math.round(w / (w + l) * 100) + '%' : '--'; };
       if(TF===1){
         const ms=mixedStats();
-        row('M1 MIXED-ERROR TRAINING: '+(mixedTraining.enabled?'ON':'OFF')+' | 90% reversed / 10% normal | accepted '+mixedTraining.sequence+' | W/L/D '+ms.wins+'/'+ms.losses+'/'+ms.draws+' | WR '+(ms.total?Math.round(ms.wr*100)+'%':'--'),'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fbbf24;');
+        row('LEGACY REVERSE TRAINING: DISABLED in Loss Project branch', 'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#94a3b8;');
         row('পুরোনো 90% reverse-training পরীক্ষা এই Loss Project-এ বন্ধ রাখা হয়েছে।', 'font-size:10px;color:#94a3b8;');
         mixedTraining.outcomes.slice(-12).reverse().forEach(function(x){
           const ed=new Date(x.entryTime||x.ts),xd=new Date(x.exitTime||x.ts);
