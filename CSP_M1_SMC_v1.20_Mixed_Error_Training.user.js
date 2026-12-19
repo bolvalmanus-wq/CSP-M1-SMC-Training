@@ -597,12 +597,8 @@
       return m1Sigmoid(z);
     }
     function m1Train(x, y, prior) {
-      const p = m1Predict(x);
-      if (isFinite(prior)) { m1NextModel.n++; if ((prior >= 0.5) === (y === 1)) m1NextModel.correct++; }
-      const err = y - p, lr = 0.025;
-      for (let i = 0; i < 7; i++) m1NextModel.w[i] = clamp((m1NextModel.w[i] || 0) * 0.999 + lr * err * (x[i] || 0), -2, 2);
-      m1NextModel.w[7] = clamp((m1NextModel.w[7] || 0) * 0.999 + lr * err, -2, 2);
-      m1NextModel.last = Date.now();
+      // Deliberately disabled: M1 outcome rows are journaled below, but no predictive weights are trained.
+      return false;
     }
     function m1PressurePredict(x) {
       let z = m1PressureModel.w[6] || 0;
@@ -610,12 +606,8 @@
       return m1Sigmoid(z);
     }
     function m1PressureTrain(x, y, prior) {
-      const p = m1PressurePredict(x);
-      if (isFinite(prior)) { m1PressureModel.n++; if ((prior >= 0.5) === (y === 1)) m1PressureModel.correct++; }
-      const err=y-p, lr=0.02;
-      for(let i=0;i<6;i++) m1PressureModel.w[i]=clamp((m1PressureModel.w[i]||0)*0.999+lr*err*(x[i]||0),-2,2);
-      m1PressureModel.w[6]=clamp((m1PressureModel.w[6]||0)*0.999+lr*err,-2,2);
-      m1PressureModel.last=Date.now();
+      // Deliberately disabled: pressure observations remain available to the journal, not an adaptive model.
+      return false;
     }
     function m1BuildMistakeReview() {
       if (TF !== 1) return;
@@ -4035,6 +4027,12 @@ function __CSPV13VirtualEngine(options) {
       function dirSign(direction){return direction==='BUY'?1:(direction==='SELL'?-1:0);}
       function beforeEntry(ev, left) {
         if (TF !== 1) return { ok: true, reason: 'Non-M1 legacy path' };
+        // M1 is candle-only: SMC/ML is a journal observer and must never approve, reject, or redirect the primary signal.
+        if (M1_CANDLE_ONLY) {
+          const primaryDir = ev && (ev.dir === 'BUY' || ev.dir === 'SELL') ? ev.dir : 'NONE';
+          if (primaryDir === 'NONE') return { ok: false, reason: 'Primary M1 candle signal unavailable; SMC/ML gate bypassed' };
+          return { ok: true, reason: 'Primary M1 candle signal; SMC/ML observation only', decision: { direction: primaryDir, timingDirection: primaryDir, contextBias: 'CANDLE_ONLY', biasBonusApplied: 0, biasPenaltyApplied: 0, reasons: ['SMC/ML gate disabled for M1'] }, fingerprint: null, contextBias: 'CANDLE_ONLY', timingDirection: primaryDir };
+        }
         if (!lastFeatures || Date.now() - lastAnalysisAt > 1000) analyze();
         const f = lastFeatures || {}, d = lastDecision || evaluateStrategies(f);
         const scorePassed=configEngine.scorePass(Number(d.score||0),config);
