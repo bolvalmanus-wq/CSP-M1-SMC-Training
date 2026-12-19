@@ -1331,10 +1331,10 @@
     // Virtual-only auto-entry engine. It never clicks or submits an exchange order.
     const MIXED_TRAIN_KEY='csp_m1_mixed_error_training_v1';
     const mixedSaved=sGet(MIXED_TRAIN_KEY)||{};
-    const mixedTraining={enabled:mixedSaved.enabled!==false,sequence:Math.max(0,Math.floor(Number(mixedSaved.sequence)||0)),outcomes:Array.isArray(mixedSaved.outcomes)?mixedSaved.outcomes.slice(-1000):[]};
+    const mixedTraining={enabled:false,sequence:Math.max(0,Math.floor(Number(mixedSaved.sequence)||0)),outcomes:Array.isArray(mixedSaved.outcomes)?mixedSaved.outcomes.slice(-1000):[]};
     function mixedSave(){sSet(MIXED_TRAIN_KEY,mixedTraining);reportSig='';}
     function mixedReset(){mixedTraining.sequence=0;mixedTraining.outcomes=[];mixedSave();}
-    function mixedIsActive(){return !!mixedTraining.enabled&&TF===1;}
+    function mixedIsActive(){return false;}
     function mixedStats(){const a=mixedTraining.outcomes,w=a.filter(x=>x.result==='WIN').length,l=a.filter(x=>x.result==='LOSS').length,d=a.filter(x=>x.result==='DRAW').length;return {wins:w,losses:l,draws:d,total:a.length,wr:(w+l)?w/(w+l):0};}
     // v1.0 Loss Learning Lab: outcome analytics only. It never changes live direction or submits orders.
     const LOSS_LAB_KEY = 'csp_m1_loss_learning_lab_v1';
@@ -1425,7 +1425,7 @@
     function virtualOpen(ev,sym,entry,entryTs){
       try { const vc=safeSMCState().config; if(vc){virtualState.cooldownSec=Number(vc.cooldownSec);virtualState.payoutPct=Number(vc.payoutPct);} } catch(e){runtimeLog('warn','Virtual config sync failed',e);}
       const signalDir=ev.dir,cycleIndex=mixedTraining.sequence%100,deliberateError=mixedIsActive()&&cycleIndex<90;
-      const tradeDir=deliberateError?(signalDir==='BUY'?'SELL':'BUY'):signalDir;
+      const tradeDir=signalDir; // Loss Lab never reverses the original BUY/SELL direction.
       ev.signalDir=signalDir;ev.mixedTradeDir=tradeDir;ev.mixedCycleIndex=cycleIndex;ev.mixedDeliberateError=!!deliberateError;
       // Keep the displayed/analysed signal direction unchanged. Only the virtual
       // training position uses the deliberately altered direction.
@@ -6236,7 +6236,7 @@ function __CSPV13VirtualEngine(options) {
       if(TF===1){
         const ms=mixedStats();
         row('M1 MIXED-ERROR TRAINING: '+(mixedTraining.enabled?'ON':'OFF')+' | 90% reversed / 10% normal | accepted '+mixedTraining.sequence+' | W/L/D '+ms.wins+'/'+ms.losses+'/'+ms.draws+' | WR '+(ms.total?Math.round(ms.wr*100)+'%':'--'),'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fbbf24;');
-        btnRow([[mixedTraining.enabled?'Training OFF':'Training ON',function(){mixedTraining.enabled=!mixedTraining.enabled;mixedSave();renderReport();}],['Reset training log',function(){if(W.confirm('Reset mixed-error sequence and training log?')){mixedReset();renderReport();}}]]);
+        row('পুরোনো 90% reverse-training পরীক্ষা এই Loss Project-এ বন্ধ রাখা হয়েছে।', 'font-size:10px;color:#94a3b8;');
         mixedTraining.outcomes.slice(-12).reverse().forEach(function(x){
           const ed=new Date(x.entryTime||x.ts),xd=new Date(x.exitTime||x.ts);
           const fmtTime=function(d){return z2(d.getHours())+':'+z2(d.getMinutes())+':'+z2(d.getSeconds());};
