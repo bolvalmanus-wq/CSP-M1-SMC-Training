@@ -1548,7 +1548,7 @@ function __CSPV13VirtualEngine(options) {
     const exitPrice=Number(tick.price), change=exitPrice-tr.entryPrice;
     const result=change===0?'DRAW':(((tr.direction==='BUY'&&change>0)||(tr.direction==='SELL'&&change<0))?'WIN':'LOSS');
     const pl=result==='WIN'?tr.stake*tr.payoutPct/100:(result==='LOSS'?-tr.stake:0);
-    const row={id:tr.id,asset:tr.asset,direction:tr.direction,entryTime:tr.entryTime,entryPrice:tr.entryPrice,exitTime:Number(tick.timestamp),exitPrice,result,priceChange:change,stake:tr.stake,payoutPct:tr.payoutPct,profitLoss:pl,journalId:tr.journalId,logId:tr.logId};
+    const row={id:tr.id,asset:tr.asset,direction:tr.direction,entryTime:tr.entryTime,entryPrice:tr.entryPrice,exitTime:Number(tick.timestamp),exitPrice,result,priceChange:change,stake:tr.stake,payoutPct:tr.payoutPct,profitLoss:pl,journalId:tr.journalId,logId:tr.logId,trainingMixed:!!tr.trainingMixed,signalDir:tr.signalDir,cycleIndex:tr.cycleIndex,deliberateError:!!tr.deliberateError,entryReason:tr.entryReason,entryPattern:tr.entryPattern,entryAnalysis:tr.entryAnalysis,entryPressure:tr.entryPressure,entryVotes:tr.entryVotes,entryFeatures:tr.entryFeatures};
     state.total++; if(result==='WIN')state.wins++; else if(result==='LOSS')state.losses++; else state.draws++;
     state.netPL=Math.round((state.netPL+pl)*1e8)/1e8;
     state.history.push(row); if(state.history.length>5000)state.history.splice(0,state.history.length-5000);
@@ -6003,6 +6003,12 @@ function __CSPV13VirtualEngine(options) {
         if (e.ts >= since) { if (w) w24 += 1; else l24 += 1; }
       });
       const pc = function (w, l) { return (w + l) ? Math.round(w / (w + l) * 100) + '%' : '--'; };
+      if(TF===1){
+        const ms=mixedStats();
+        row('M1 MIXED-ERROR TRAINING: '+(mixedTraining.enabled?'ON':'OFF')+' | 90% reversed / 10% normal | accepted '+mixedTraining.sequence+' | W/L/D '+ms.wins+'/'+ms.losses+'/'+ms.draws+' | WR '+(ms.total?Math.round(ms.wr*100)+'%':'--'),'padding:7px 4px;border-top:1px solid #475569;font-weight:800;color:#fbbf24;');
+        btnRow([[mixedTraining.enabled?'Training OFF':'Training ON',function(){mixedTraining.enabled=!mixedTraining.enabled;mixedSave();renderReport();}],['Reset training log',function(){if(W.confirm('Reset mixed-error sequence and training log?')){mixedReset();renderReport();}}]]);
+        mixedTraining.outcomes.slice(-12).reverse().forEach(function(x){row(hm(x.ts)+' '+x.signalDir+' → '+x.tradeDir+' | '+x.result+' | '+(x.deliberateError?'90% error':'10% control')+' | cycle '+(x.cycleIndex+1),'font-size:11px;color:#cbd5e1;');});
+      }
       row(TF + ' \u09ae\u09bf\u09a8\u09bf\u099f\u09c7\u09b0 \u0995\u09cd\u09af\u09be\u09a8\u09cd\u09a1\u09c7\u09b2', 'font-size:11px;color:#94a3b8;');
       row('\u09b6\u09c7\u09b7 \u09e8\u09ea \u0998\u09a3\u09cd\u099f\u09be: W ' + w24 + '  L ' + l24 + '  ' + pc(w24, l24), 'font-weight:800;font-size:14px;');
       const be = 1 / (1 + payout());
