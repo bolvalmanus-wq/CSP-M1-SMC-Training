@@ -1080,6 +1080,7 @@
         const row = {
           id:'m1tl_'+cur.t+'_'+phase+'_'+String(activeSym).slice(0,16),
           candle:cur.t, phase:phase, symbol:activeSym, direction:m1TimingLabDir,
+           indicatorVotes:{rsi:rsiVote,trend:trendVote,candle:candleVote,majority:indicatorDirection,method:'inverse_2_of_3'},
           observedDirection:ev.dir, entryTime:entryTime, targetTime:entryTime+16000,
           entryPrice:Number(price), left:left, elapsed:elapsed, score:r3(ev.score||0),
           regime:ev.regime||'NA', trend:ev.trend||'NA', canTrade:!!ev.canTrade,
