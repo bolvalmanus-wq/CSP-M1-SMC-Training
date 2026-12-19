@@ -1039,7 +1039,7 @@
     // AUTO-CLICK, or any broker/order API. The SMC direction is frozen per candle
     // so Early/Delayed/Exhaustion compare timing against the same observed signal.
     function m1TimingLabCapture(ev) {
-      if (TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || !ev.dir || !activeSym) return;
+      if (TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || (ev.dir !== 'BUY' && ev.dir !== 'SELL') || !activeSym) return;
       try {
         const elapsed = Math.max(0, Math.min(59, Math.floor((srvNow() - cur.t) / 1000)));
         const left = Math.max(1, 60 - elapsed);
