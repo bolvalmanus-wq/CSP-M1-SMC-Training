@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.24.0
-// @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
+// @version      1.27.0
+// @description M1 outcome-journal mode; ML cannot influence trading decisions
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -530,6 +530,7 @@
     let m1TimingLabCandle = 0;
     let m1TimingLabDir = '';
     let m1PendingAdvice = TF === 1 ? (sGet(M1X.PENDING_ADVICE) || null) : null;
+    if (TF === 1 && m1PendingAdvice) { m1PendingAdvice = null; sSet(M1X.PENDING_ADVICE, null); }
     let m1SnapCandle = 0;
     if (!Array.isArray(m1NextPending)) m1NextPending = [];
     m1NextPending = m1NextPending.filter(function(q){return q && isFinite(q.entryTime) && q.symbol;});
@@ -1862,9 +1863,8 @@ function __CSPV13VirtualEngine(options) {
       return { p: 0.5 + clamp(praw - 0.5, -0.2, 0.2), n: tm.n, nm: mm.n };
     }
     function aiTrust(type) {
-      const a = M.ai[type];
-      if (!a || a.n < CFG.AI_MIN_N || a.acc < CFG.AI_MIN_ACC) return 0;
-      return clamp((a.acc - 0.5) / 0.06, 0.2, 1);
+      // Learning predictions are report-only; never add an ML vote to a trading signal.
+      return 0;
     }
 
     // ---------- live tick measurements (time windows scale with the candle length) ----------
@@ -2529,6 +2529,13 @@ function __CSPV13VirtualEngine(options) {
     }
 
     function applyAdvice(j, src) {
+      if (TF === 1) {
+        m1PendingAdvice = null;
+        sSet(M1X.PENDING_ADVICE, null);
+        aiNote = 'M1 ML পরামর্শ রিপোর্টে থাকবে; ট্রেডিং সেটিং বদলানো নিষ্ক্রিয়';
+        reportSig = '';
+        return;
+      }
       const clean = cleanOv((j && j.changes) ? j.changes : j);
       const notes = String((j && j.notes) || '').slice(0, TF===1 ? 240 : 160);
       const keys = Object.keys(clean);
@@ -3455,7 +3462,9 @@ function __CSPV13VirtualEngine(options) {
       let dbReady = false;
       let dbError = '';
       const savedMode = sGet(MODE_KEY);
-      let mode = ['ACTIVE','COLLECT','SHADOW'].includes(savedMode) ? savedMode : 'COLLECT';
+      // Lock the SMC learner to observation-only mode. Ignore any previously saved ACTIVE/COLLECT setting.
+      let mode = 'SHADOW';
+      if (savedMode !== 'SHADOW') sSet(MODE_KEY, 'SHADOW');
       let lastFeatures = null;
       let lastDecision = null;
       let lastRejectReason = '\u098f\u0996\u09a8\u09cb \u0995\u09cb\u09a8\u09cb reject \u09a8\u09c7\u0987';
@@ -3486,6 +3495,9 @@ function __CSPV13VirtualEngine(options) {
          if (Number(saved.scoreThreshold) === 0.20 || Number(saved.scoreThreshold) === 0.35) saved.scoreThreshold = 0.10;
          return Object.assign({},defaults,saved,{weights:Object.assign({},defaults.weights,saved.weights),enabled:Object.assign({},defaults.enabled,saved.enabled)});
       })();
+      // Remove any previously learned weight drift; preserve the fixed documented defaults.
+      config.weights = Object.assign({}, config.weights, { SMC_FVG_OB: 1.0, Trendline_Breakout_Retest: 1.0, Tick_Absorption_Reversal: 0.8 });
+      try { sSet(CFG_KEY, config); } catch (e) { runtimeLog('warn', 'Neutral SMC weights save failed', e); }
 
       function openDB() {
         if (dbPromise) return dbPromise;
@@ -4122,9 +4134,7 @@ function __CSPV13VirtualEngine(options) {
         learner.samples=n;learner.correct=ok;learner.accuracy=n?ok/n:0;
         learner.eligible=Object.keys(groups).some(function(k){return groups[k].eligible;});
         learner.last={samples:n,correct:ok,accuracy:learner.accuracy,eligible:learner.eligible,setupCount:Object.keys(groups).length,spacedSamples:spaced.length};
-        // Shrunk, slow-moving strategy weights: 50% prior, 20-sample prior strength, 10% update step.
-        Object.keys(strat).forEach(function(name){const z=strat[name],raw=z.n?z.correct/z.n:0.5,shrunk=0.5+(raw-0.5)*(z.n/(z.n+20)),target=Math.max(0.5,Math.min(1.5,0.5+shrunk)),old=Number(config.weights[name]);config.weights[name]=(Number.isFinite(old)?old:1)*0.9+target*0.1;config.weights[name]=Math.max(0.5,Math.min(1.5,config.weights[name]));});
-        try{sSet(CFG_KEY,config);}catch(e){runtimeLog('warn','Adaptive strategy weight persistence failed',e);}
+        // Outcome-trained adaptive strategy weights are disabled. Keep this journal for reporting only.
       }
       const configEngine=__CSPV13ConfigEngine();
       function validateConfigObject(parsed) { return configEngine.validate(parsed,Object.keys(StrategyRegistry)); }
@@ -4163,6 +4173,7 @@ function __CSPV13VirtualEngine(options) {
       }
 
       function setMode(next) {
+        if (next !== 'SHADOW') return {ok:false,reason:'ML/SMC trading modes are disabled; SHADOW observation only'};
         if (!['SHADOW','COLLECT','ACTIVE'].includes(next)) return {ok:false,reason:'Unknown SMC mode'};
         if (next === 'ACTIVE' && !learner.eligible) { countReject('learningGate'); return { ok: false, reason: 'ACTIVE-\u098f\u09b0 \u099c\u09a8\u09cd\u09af fingerprint learner eligibility \u0986\u09ac\u09b6\u09cd\u09af\u0995; COLLECT \u099a\u09be\u09b2\u09c1 \u09b0\u09be\u0996\u09be \u09b9\u09b2\u09cb' }; }
         mode = next;
@@ -5920,7 +5931,7 @@ function __CSPV13VirtualEngine(options) {
       AD[type].lines.forEach(function (x) { L.push('  ' + x); });
       if (Object.keys(OV).length) L.push('  \u098f\u0986\u0987-\u09b0 \u09ac\u09a6\u09b2: ' + Object.keys(OV).join(', '));
       const a = M.ai[type];
-      const trust = aiTrust(type);
+      const trust = 0;
       L.push('ML: ' + (a.n < CFG.AI_MIN_N ? '\u09b6\u09bf\u0996\u099b\u09c7 (' + a.n + '/' + CFG.AI_MIN_N + ' \u09af\u09be\u099a\u09be\u0987)' : '\u09b8\u09a0\u09bf\u0995 ' + (a.acc * 100).toFixed(1) + '% (' + a.n + ' \u09af\u09be\u099a\u09be\u0987) - ' + (trust > 0 ? '\u09b8\u09bf\u09a6\u09cd\u09a7\u09be\u09a8\u09cd\u09a4\u09c7 \u09af\u09c1\u0995\u09cd\u09a4' : '\u098f\u0996\u09a8\u09cb \u09ad\u09b0\u09b8\u09be\u09af\u09cb\u0997\u09cd\u09af \u09a8\u09af\u09bc, \u09b6\u09c1\u09a7\u09c1 \u09b6\u09bf\u0996\u099b\u09c7')));
       L.push('');
       const bgLast = bgGaps.length ? bgGaps[bgGaps.length - 1] : null;
@@ -6623,7 +6634,7 @@ function __CSPV13VirtualEngine(options) {
         const setupSummary = Object.keys(l.setupStats||{}).map(function(k){return l.setupStats[k];}).sort(function(a,b){return b.samples-a.samples;}).slice(0,8).map(function(g){const fpx=g.fingerprint||{};return (fpx.marketRegime||'?')+'/'+(fpx.direction||'?')+'/10s'+(fpx.buyer10||'?')+'/Bias '+(fpx.contextBias||'NEUTRAL')+' | n='+g.samples+' W/L/D='+g.wins+'/'+g.losses+'/'+g.draws+' | WR='+(g.winRate*100).toFixed(1)+'% | LCB/BE='+(g.wilsonLower*100).toFixed(1)+'/'+(g.breakEven*100).toFixed(1)+'%';}).join('\n') || '\u098f\u0996\u09a8\u09cb \u0995\u09cb\u09a8\u09cb \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 fingerprint sample \u09a8\u09c7\u0987';
         smcTextEl.textContent = 'SMC STATUS GRID\nMode: ' + smc.mode + ' | IndexedDB: ' + (smc.dbReady ? 'READY' : (smc.dbError || 'opening')) + '\nRegime: ' + (f.regime || 'warming') + ' | Candles: ' + (f.candlesAvailable || 0) + ' | RSI: ' + (f.rsi == null ? '--' : f.rsi.toFixed(1)) + ' | EMA9/21: ' + (f.ema9 == null ? '--' : f.ema9.toFixed(5)) + '/' + (f.ema21 == null ? '--' : f.ema21.toFixed(5)) + '\nFVG: ' + ((f.fvg && (f.fvg.bullish || f.fvg.bearish)) ? 'detected' : 'none') + ' | OB: ' + ((f.orderBlock && (f.orderBlock.bullish || f.orderBlock.bearish)) ? 'detected' : 'none') + '\nTick Delta: ' + (f.syntheticTickDelta == null ? '--' : (f.syntheticTickDelta * 100).toFixed(0) + '%') + ' | Absorption: ' + (f.tickAbsorption || '--') + '\nTICK FLOW WINDOWS (buyer/seller %, net \u0394, count, acceleration):\n' + flowLine('5s') + '\n' + flowLine('10s') + '\n' + flowLine('20s') + '\n' + flowLine('30s') + '\nPrice slope 10s: ' + (f.priceSlope10s === null || f.priceSlope10s === undefined ? '\u0985\u09aa\u09b0\u09cd\u09af\u09be\u09aa\u09cd\u09a4' : f.priceSlope10s.toFixed(6) + ' price/sec') + '\nWeighted: ' + (d.direction || '--') + ' (' + Math.round((d.score || 0) * 100) + '%) | Chop Block: ' + (d.block ? 'YES' : 'NO') + '\nLearning: ' + (l.samples || 0) + ' spaced outcomes | Setups: ' + Object.keys(l.setupStats||{}).length + ' | Eligible setup: ' + (l.eligible ? 'YES' : 'NO') + '\nCurrent setup: ' + (l.currentSetup ? (l.currentSetup.samples + '/30 | W/L/D ' + l.currentSetup.wins + '/' + l.currentSetup.losses + '/' + l.currentSetup.draws + ' | Win ' + (l.currentSetup.winRate*100).toFixed(1) + '% | Wilson LCB ' + (l.currentSetup.wilsonLower*100).toFixed(1) + '% | BE ' + (l.currentSetup.breakEven*100).toFixed(1) + '% | ' + (l.currentSetup.eligible?'QUALIFIED':'SHADOW')) : 'warming') + '\nSETUP WIN RATES (\u09b6\u09c0\u09b0\u09cd\u09b7 \u09ee):\n' + setupSummary + '\nStrategies: ' + ((d.votes || []).map(function (v) { return v.strategy + '=' + v.direction + '/' + Math.round(v.confidence * 100) + '%'; }).join(' | ') || 'warming');
         smcModeButton.textContent = 'Mode: ' + smc.mode + (smc.mode === 'COLLECT' ? ' (virtual collect)' : (l.eligible ? ' (fingerprint gate)' : ' (setup evidence required)'));
-        smcModeButton.disabled = false; smcModeButton.style.opacity = '1';
+        smcModeButton.disabled = true; smcModeButton.style.opacity = '0.55';
       }
       if (view === 'report') renderReport();
     }
