@@ -1048,7 +1048,24 @@
           m1TimingLabCandle = cur.t;
           m1TimingLabDir = '';
         }
-        if (!m1TimingLabDir) m1TimingLabDir = ev.dir;
+        // v1.25: intentionally adversarial, virtual-only 3-input indicator experiment.
+        // Inputs: RSI momentum, EMA/trend bias, and live candle direction.
+        // The lab takes the opposite of the 2-of-3 vote; it never touches live orders.
+        const ci = ev.candleIntel1m || m1CandleAnalysis() || {};
+        const rsi = Number(ev.rsiV);
+        const rsiVote = isFinite(rsi) ? (rsi >= 55 ? 'BUY' : (rsi <= 45 ? 'SELL' : '')) : '';
+        const trendText = String(ev.trend || '').toUpperCase();
+        const trendVote = /UP|BULL|BUY/.test(trendText) ? 'BUY' : (/DOWN|BEAR|SELL/.test(trendText) ? 'SELL' : '');
+        const candleN = Number(ci.live && ci.live.direction);
+        const candleVote = candleN > 0 ? 'BUY' : (candleN < 0 ? 'SELL' : '');
+        const votes = [rsiVote, trendVote, candleVote].filter(Boolean);
+        if (votes.length < 2) return;
+        const buys = votes.filter(function(v){return v==='BUY';}).length;
+        const sells = votes.filter(function(v){return v==='SELL';}).length;
+        if (buys === sells) return;
+        const indicatorDirection = buys > sells ? 'BUY' : 'SELL';
+        const labDirection = indicatorDirection === 'BUY' ? 'SELL' : 'BUY';
+        m1TimingLabDir = labDirection;
         const elapsed = Math.max(0, Math.min(59, Math.floor((srvNow() - cur.t) / 1000)));
         const left = Math.max(1, 60 - elapsed);
         // Intentionally poor late timing: capture only with 3 to 1 seconds left.
@@ -6213,11 +6230,11 @@ function __CSPV13VirtualEngine(options) {
 
       if(TF===1) {
         row('VIRTUAL TIMING LAB v1.22 (16s expiry) | fixed late entry | completed '+m1TimingLabSamples.length+' | pending '+m1TimingLabPending.length+' | live orders: NONE', 'padding:7px 4px 2px;border-top:1px solid #475569;font-size:11px;font-weight:800;color:#7dd3fc;');
-        row('Fixed test: candle close-এর ৩–১ সেকেন্ড আগে একবার shadow entry। ৯০% LOSS লক্ষ্য, গ্যারান্টি নয়; ফল প্রকৃত tick-price থেকে মাপা হয়।', 'font-size:10px;color:#94a3b8;');
+        row('Fixed test: RSI + Trend + Candle—৩টির majority vote উল্টো করে shadow entry। ৯০% LOSS লক্ষ্য, গ্যারান্টি নয়; ফল প্রকৃত tick-price থেকে মাপা হয়।', 'font-size:10px;color:#94a3b8;');
         const lateStats=m1TimingLabStats('LATE_TRAP');
         const lateRate=lateStats.lossRate===null?'নমুনা নেই':Math.round(lateStats.lossRate*100)+'% LOSS';
         row('LATE_TRAP (3–1s left): '+lateRate+' | W/L/D '+lateStats.wins+'/'+lateStats.losses+'/'+lateStats.draws+' | Unknown '+lateStats.unknown+' | n='+lateStats.decided, 'font-size:11px;color:#cbd5e1;');
-        row('প্রতি candle-এ প্রথম valid SMC direction freeze হয়; lab নিজে AI correction বা timing adaptation করে না। hypothetical entry 16s পরে প্রকৃত tick দিয়ে settle হয়।', 'font-size:10px;color:#94a3b8;');
+        row('শুধু Virtual Timing Lab: RSI/Trend/Candle ২-of-৩ vote-এর বিপরীত direction নেয়; vote না মিললে skip। hypothetical entry 16s পরে প্রকৃত tick দিয়ে settle হয়; live order অপরিবর্তিত।', 'font-size:10px;color:#94a3b8;');
         const timingReview=m1BuildTimingReview();
         row('M1 Smart Timing Shadow: '+m1TimingSamples.length+' \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09aa\u09b0\u09cd\u09af\u09ac\u09c7\u0995\u09cd\u09b7\u09a3 | pending '+m1TimingPending.length, 'padding:6px 4px 2px;border-top:1px solid #334155;font-size:11px;color:#cbd5e1;');
         timingReview.filter(function(g){return g.bucket.indexOf('|')<0;}).forEach(function(g){
