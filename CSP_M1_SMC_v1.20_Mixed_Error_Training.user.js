@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         CSP M1 SMC Integrated v1.21.0 Virtual Timing Lab
+// @name         CSP M1 SMC Integrated v1.22.0 Late Entry Timing Lab
 // @namespace local.signal.scanner.v18
-// @version      1.21.0
+// @version      1.22.0
 // @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -1039,20 +1039,22 @@
     // AUTO-CLICK, or any broker/order API. The SMC direction is frozen per candle
     // so Early/Delayed/Exhaustion compare timing against the same observed signal.
     function m1TimingLabCapture(ev) {
+      // v1.22: one deliberately late, fixed-time shadow probe per M1 candle.
+      // Keep the first valid SMC direction for that candle; do not let later
+      // learning/correction feedback change the lab direction or its entry time.
       if (TF !== 1 || !ev || !ev.ready || !cur || !isFinite(price) || (ev.dir !== 'BUY' && ev.dir !== 'SELL') || !activeSym) return;
       try {
-        const elapsed = Math.max(0, Math.min(59, Math.floor((srvNow() - cur.t) / 1000)));
-        const left = Math.max(1, 60 - elapsed);
-        let phase = '';
-        if (left <= 45 && left >= 41) phase = 'EARLY';
-        else if (left <= 30 && left >= 26) phase = 'DELAYED';
-        else if (left <= 18 && left >= 14) phase = 'EXHAUSTION';
-        if (!phase) return;
         if (m1TimingLabCandle !== cur.t) {
           m1TimingLabCandle = cur.t;
           m1TimingLabDir = '';
         }
         if (!m1TimingLabDir) m1TimingLabDir = ev.dir;
+        const elapsed = Math.max(0, Math.min(59, Math.floor((srvNow() - cur.t) / 1000)));
+        const left = Math.max(1, 60 - elapsed);
+        // Intentionally poor late timing: capture only with 3 to 1 seconds left.
+        // This is a measurement experiment, not a guaranteed 90% loss.
+        const phase = 'LATE_TRAP';
+        if (left > 3 || left < 1) return;
         const already = m1TimingLabPending.some(function(q){return q && q.candle===cur.t && q.phase===phase;}) ||
           m1TimingLabSamples.some(function(q){return q && q.candle===cur.t && q.phase===phase;});
         if (already) return;
@@ -6208,14 +6210,12 @@ function __CSPV13VirtualEngine(options) {
       }
 
       if(TF===1) {
-        row('VIRTUAL TIMING LAB (16s expiry) | completed '+m1TimingLabSamples.length+' | pending '+m1TimingLabPending.length+' | live orders: NONE', 'padding:7px 4px 2px;border-top:1px solid #475569;font-size:11px;font-weight:800;color:#7dd3fc;');
-        row('৯০% ভুলের লক্ষ্যটি শুধু পর্যবেক্ষণযোগ্য লক্ষ্য; ফলাফল প্রকৃত tick-price থেকে গণনা হয়, জোর করে LOSS বানানো হয় না।', 'font-size:10px;color:#94a3b8;');
-        [['EARLY','Early (45–41s left)'],['DELAYED','Delayed (30–26s left)'],['EXHAUSTION','Exhaustion (18–14s left)']].forEach(function(item){
-          const st=m1TimingLabStats(item[0]);
-          const rate=st.lossRate===null?'নমুনা নেই':Math.round(st.lossRate*100)+'% LOSS';
-          row(item[1]+': '+rate+' | W/L/D '+st.wins+'/'+st.losses+'/'+st.draws+' | Unknown '+st.unknown+' | n='+st.decided, 'font-size:11px;color:#cbd5e1;');
-        });
-        row('তিনটি পর্যবেক্ষণ একই candle-এর প্রথম পাওয়া SMC direction ধরে; প্রতিটি hypothetical entry 16s পরে tick-price দিয়ে settle হয়।', 'font-size:10px;color:#94a3b8;');
+        row('VIRTUAL TIMING LAB v1.22 (16s expiry) | fixed late entry | completed '+m1TimingLabSamples.length+' | pending '+m1TimingLabPending.length+' | live orders: NONE', 'padding:7px 4px 2px;border-top:1px solid #475569;font-size:11px;font-weight:800;color:#7dd3fc;');
+        row('Fixed test: candle close-এর ৩–১ সেকেন্ড আগে একবার shadow entry। ৯০% LOSS লক্ষ্য, গ্যারান্টি নয়; ফল প্রকৃত tick-price থেকে মাপা হয়।', 'font-size:10px;color:#94a3b8;');
+        const lateStats=m1TimingLabStats('LATE_TRAP');
+        const lateRate=lateStats.lossRate===null?'নমুনা নেই':Math.round(lateStats.lossRate*100)+'% LOSS';
+        row('LATE_TRAP (3–1s left): '+lateRate+' | W/L/D '+lateStats.wins+'/'+lateStats.losses+'/'+lateStats.draws+' | Unknown '+lateStats.unknown+' | n='+lateStats.decided, 'font-size:11px;color:#cbd5e1;');
+        row('প্রতি candle-এ প্রথম valid SMC direction freeze হয়; lab নিজে AI correction বা timing adaptation করে না। hypothetical entry 16s পরে প্রকৃত tick দিয়ে settle হয়।', 'font-size:10px;color:#94a3b8;');
         const timingReview=m1BuildTimingReview();
         row('M1 Smart Timing Shadow: '+m1TimingSamples.length+' \u09b8\u09ae\u09cd\u09aa\u09a8\u09cd\u09a8 \u09aa\u09b0\u09cd\u09af\u09ac\u09c7\u0995\u09cd\u09b7\u09a3 | pending '+m1TimingPending.length, 'padding:6px 4px 2px;border-top:1px solid #334155;font-size:11px;color:#cbd5e1;');
         timingReview.filter(function(g){return g.bucket.indexOf('|')<0;}).forEach(function(g){
