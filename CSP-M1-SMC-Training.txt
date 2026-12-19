@@ -1,0 +1,40 @@
+// ==UserScript==
+// @name         CSP M1 SMC Integrated v1.19.0 AutoClick Tracker
+// @namespace local.signal.scanner.v18
+// @version      1.19.0
+// @description Focused M1 virtual-learning scanner; legacy 3M/5M path preserved
+// v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
+// in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
+// persisted, never touches the dollar amount (read-only).
+// v1.19.0: draggable/resizable panel + click counter + amount & P/L tracking.
+// v1.17.1: loss-streak rest removed; entries continue.
+// @match https://pocketoption.com/*
+// @match https://m.pocketoption.com/*
+// @match https://*.pocketoption.com/*
+// @run-at document-start
+// @grant unsafeWindow
+// @grant GM_getValue
+// @grant GM_setValue
+// ==/UserScript==
+
+(function () {
+  'use strict';
+  if (window.top !== window.self) return;
+  if (window.__sig1m16101) return;
+  window.__sig1m16101 = true;
+  const W = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+
+  function topNote(text, color, ms) {
+    try {
+      const make = function () {
+        const d = document.createElement('div');
+        d.style.cssText = 'position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:2147483647;max-width:92%;font:13px sans-serif;padding:6px 12px;border-radius:10px;color:#fff;background:' + color + ';word-break:break-word;pointer-events:none;';
+        d.textContent = text;
+        (document.body || document.documentElement).appendChild(d);
+        if (ms) setTimeout(function () { try { d.remove(); } catch (e) {} }, ms);
+      };
+      if (document.body) make(); else document.addEventListener('DOMContentLoaded', make);
+    } catch (e) {}
+  }
+
+  try {
