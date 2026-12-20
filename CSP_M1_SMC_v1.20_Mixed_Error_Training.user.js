@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.33.0
-// @description Isolated M1 tick-follow-only journal mode, compact panel and app launcher
+// @version      1.34.0
+// @description M1 tick-follow journal with clearly labeled virtual tests and app launcher
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -6241,7 +6241,7 @@ function __CSPV13VirtualEngine(options) {
       virtualButton('\u09b0\u09bf\u09b8\u09c7\u099f',function(){ if(window.confirm('Virtual Trade-\u098f\u09b0 \u09b8\u09ac \u09aa\u09b0\u09bf\u09b8\u0982\u0996\u09cd\u09af\u09be\u09a8 \u0993 \u099a\u09b2\u09ae\u09be\u09a8 \u099f\u09cd\u09b0\u09c7\u09a1 \u09b0\u09bf\u09b8\u09c7\u099f \u0995\u09b0\u09ac\u09c7\u09a8?')) virtualReset(); });
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
       multiBotPanelEl.style.cssText='font-size:11px;color:#e2e8f0;margin-top:5px;padding:5px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;line-height:1.25;max-width:100%;';
-      const multiBotTitle=document.createElement('div');multiBotTitle.textContent='BOT VERSIONS';multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
+      const multiBotTitle=document.createElement('div');multiBotTitle.textContent='SCRIPT v1.34.0 | VIRTUAL TESTS';multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
       const multiBotHidden=document.createElement('div');multiBotHidden.style.cssText='margin-top:4px;';
       multiBotPanelEl.appendChild(multiBotTitle);multiBotPanelEl.appendChild(multiBotList);multiBotPanelEl.appendChild(multiBotHidden);
@@ -6250,19 +6250,19 @@ function __CSPV13VirtualEngine(options) {
         st.bots.forEach(function(b){
           const wrap=document.createElement('div');wrap.style.cssText='margin:3px 0;border:1px solid #334155;border-radius:5px;overflow:hidden;';
           const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;gap:4px;padding:5px;background:#1e293b;';
-          const toggle=document.createElement('button');toggle.textContent='V'+b.id+'  W '+b.wins+' / L '+b.losses;toggle.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:11px;font-weight:700;padding:2px;';
+          const toggle=document.createElement('button');toggle.textContent='TEST '+b.id+'  W '+b.wins+' / L '+b.losses;toggle.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:11px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:5px 7px;background:#0f172a;color:#cbd5e1;font-size:10px;';
           toggle.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
           const hide=document.createElement('button');hide.textContent='×';hide.title='Hide this bot';hide.style.cssText='width:27px;background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:15px;';
           hide.addEventListener('click',function(){CSP_SMC.MultiBotLab.hide(b.id);renderMultiBotPanel();});
-          detail.textContent='Version '+b.id+' | '+b.lookback+'-tick direction\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+' | Win rate '+(b.wr===null?'--':b.wr+'%')+'\n'+(b.open?'Current virtual: '+b.open:'No open virtual trade');
+          detail.textContent='Virtual test '+b.id+' | '+b.lookback+'-tick direction\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+' | Win rate '+(b.wr===null?'--':b.wr+'%')+'\n'+(b.open?'Current virtual: '+b.open:'No open virtual trade');
           head.appendChild(toggle);head.appendChild(hide);wrap.appendChild(head);wrap.appendChild(detail);multiBotList.appendChild(wrap);
         });
         if(st.hiddenBots.length){
-          const label=document.createElement('div');label.textContent='Hidden versions (tap to restore):';label.style.cssText='color:#94a3b8;font-size:10px;margin-bottom:2px;';multiBotHidden.appendChild(label);
-          st.hiddenBots.forEach(function(b){const btn=document.createElement('button');btn.textContent='+ V'+b.id;btn.style.cssText='margin:2px;padding:4px 7px;background:#14532d;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';btn.addEventListener('click',function(){CSP_SMC.MultiBotLab.restore(b.id);renderMultiBotPanel();});multiBotHidden.appendChild(btn);});
+          const label=document.createElement('div');label.textContent='Hidden virtual tests (tap to restore):';label.style.cssText='color:#94a3b8;font-size:10px;margin-bottom:2px;';multiBotHidden.appendChild(label);
+          st.hiddenBots.forEach(function(b){const btn=document.createElement('button');btn.textContent='+ Test '+b.id;btn.style.cssText='margin:2px;padding:4px 7px;background:#14532d;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';btn.addEventListener('click',function(){CSP_SMC.MultiBotLab.restore(b.id);renderMultiBotPanel();});multiBotHidden.appendChild(btn);});
         }
-        if(st.bots.length<st.max){const add=document.createElement('button');add.textContent='+ Add version';add.style.cssText='margin-top:4px;padding:4px 7px;background:#1e3a8a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';add.addEventListener('click',function(){CSP_SMC.MultiBotLab.add();renderMultiBotPanel();});multiBotHidden.appendChild(add);}
+        if(st.bots.length<st.max){const add=document.createElement('button');add.textContent='+ Add virtual test';add.style.cssText='margin-top:4px;padding:4px 7px;background:#1e3a8a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';add.addEventListener('click',function(){CSP_SMC.MultiBotLab.add();renderMultiBotPanel();});multiBotHidden.appendChild(add);}
       }
       CSP_SMC.MultiBotLab.setRender(renderMultiBotPanel);renderMultiBotPanel();
       [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, callEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
