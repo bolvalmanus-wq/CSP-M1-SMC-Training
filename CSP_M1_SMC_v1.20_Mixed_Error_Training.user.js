@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.28.0
-// @description M1 outcome-journal mode; ML cannot influence trading decisions
+// @version      1.29.0
+// @description M1 candle-only next-candle forecast; one boundary entry attempt per candle
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -490,6 +490,9 @@
     // Dedicated first-40s M1 tick buffer so high tick rates cannot evict early candle data.
     let m1First40Ticks = [];
     let m1First40Candle = 0;
+    // v1.29: freeze a candle-only forecast 5s before close and fire at the next candle open.
+    let m1BoundaryForecast = null;
+    let m1BoundaryFiredCandle = 0;
     // One M1 CONFIRM decision per candle, made as soon as the first 40 seconds finish.
     let m1First40DecisionCandle = 0;
     let tkT = [];
@@ -4645,6 +4648,63 @@ function __CSPV13VirtualEngine(options) {
       return { ok:true, dir:dir, score:score, reason:'Candle-only: seq3/5/10 + candle patterns + live candle' };
     }
 
+    // v1.29 M1 boundary engine: forecast from completed-candle history and the current candle.
+    // The direction is frozen at <=5s remaining and used once in the first second of the next candle.
+    function m1BoundaryDirection() {
+      const ci = m1CandleAnalysis();
+      if (!ci || !ci.ready || !ci.seq3 || !ci.seq5 || !ci.seq10 || !ci.live) return null;
+      const bullN = Number(ci.patternCounts && ci.patternCounts.bullish) || 0;
+      const bearN = Number(ci.patternCounts && ci.patternCounts.bearish) || 0;
+      const patternBias = clamp((bullN - bearN) / 3, -1, 1);
+      const sequenceBias =
+        clamp(Number(ci.seq10.net || 0) / 10, -1, 1) * 0.38 +
+        clamp(Number(ci.seq5.net || 0) / 5, -1, 1) * 0.34 +
+        clamp(Number(ci.seq3.net || 0) / 3, -1, 1) * 0.18;
+      const liveDir = Number(ci.live.direction) || 0;
+      const liveBody = Number(ci.live.bodyPct) || 0;
+      const liveBias = liveBody >= 0.08 ? liveDir * Math.min(1, liveBody / 0.55) : 0;
+      const score = sequenceBias * 0.62 + patternBias * 0.18 + liveBias * 0.20;
+      let sign = Math.sign(score);
+      if (!sign) sign = Math.sign(Number(ci.seq10.net || 0));
+      if (!sign) sign = Math.sign(Number(ci.seq5.net || 0));
+      if (!sign) sign = Math.sign(Number(ci.seq3.net || 0));
+      if (!sign) sign = Math.sign(liveDir);
+      if (!sign && candles.length) {
+        const last = candles[candles.length - 1];
+        const prev = candles.length > 1 ? candles[candles.length - 2] : null;
+        sign = Math.sign(Number(last.c) - Number(last.o)) ||
+          (prev ? Math.sign(Number(last.c) - Number(prev.c)) : 0);
+      }
+      // A fully flat/doji history has no directional information; deterministic fallback keeps
+      // the requested one-attempt-per-candle behavior rather than emitting WAIT.
+      if (!sign) sign = 1;
+      return { dir: sign > 0 ? 'BUY' : 'SELL', score: score, reason: 'M1 next-candle forecast: seq3/5/10 + patterns + live candle' };
+    }
+
+    function m1BoundaryTick() {
+      if (TF !== 1 || !cur || !activeSym) return;
+      const now = srvNow();
+      const elapsedMs = now - cur.t;
+      const left = 60 - elapsedMs / 1000;
+      if (left > 5 && left <= 10) {
+        const d = m1BoundaryDirection();
+        if (d) m1BoundaryForecast = { targetTs: cur.t + PER, dir: d.dir, score: d.score, locked: false };
+      } else if (left >= 0 && left <= 5) {
+        if (!m1BoundaryForecast || m1BoundaryForecast.targetTs !== cur.t + PER || !m1BoundaryForecast.locked) {
+          const d = m1BoundaryDirection();
+          if (d) m1BoundaryForecast = { targetTs: cur.t + PER, dir: d.dir, score: d.score, reason: d.reason, locked: true };
+        }
+      }
+      // Fire only during the first 1000ms of the new M1 candle. Auto-click remains user-opt-in.
+      if (elapsedMs >= 0 && elapsedMs <= 1000 &&
+          m1BoundaryForecast && m1BoundaryForecast.targetTs === cur.t &&
+          m1BoundaryFiredCandle !== cur.t) {
+        m1BoundaryFiredCandle = cur.t;
+        if (acOn) acTryAutoClick('m1-boundary-' + cur.t, m1BoundaryForecast.dir, true);
+        else aiNote = 'M1 boundary signal ' + m1BoundaryForecast.dir + ' — enable REAL auto-click to place live orders';
+      }
+    }
+
     // M1 direction switch. Set M1_CANDLE_ONLY=false to restore the previous SMC indicator path.
     function m1ConfirmEligible(ev, E) {
       if (TF !== 1 || !ev || !ev.ready) return false;
@@ -5434,7 +5494,7 @@ function __CSPV13VirtualEngine(options) {
       }).join('\n');
     }
 
-    function acTryAutoClick(id, dir) {
+    function acTryAutoClick(id, dir, forceDirect) {
       if (!acOn) return false;
       if (dir !== 'BUY' && dir !== 'SELL') return false;
       id = String(id || '');
@@ -5443,7 +5503,7 @@ function __CSPV13VirtualEngine(options) {
       if (id === acLastId || acDoneIds.indexOf(id) >= 0) return false;
       const now = Date.now();
       if (now - acLastClickAt < AC_COOLDOWN_MS) { acSetStatus('cooldown - click skipped (' + (dir) + ')', '#f59e0b'); return false; }
-      const target = acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir;
+      const target = forceDirect ? dir : (acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir);
       const found = acFindButton(target);
       if (!found || !found.el) {
         acSetStatus(target + ' button not found on page', '#ef4444');
@@ -6687,6 +6747,7 @@ function __CSPV13VirtualEngine(options) {
         sSet(CFG.GAPS_KEY, bgGaps);
       }
       const t = srvNow();
+      try { m1BoundaryTick(); } catch (m1BoundaryErr) { runtimeLog('warn', 'M1 boundary scheduler failed', m1BoundaryErr); }
       const sec = Math.floor((t % 60000) / 1000);
       try {
         try { CSP_SMC.maintainDOMFallback(); } catch (_) {}
