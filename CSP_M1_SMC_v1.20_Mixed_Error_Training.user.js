@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.30.0
-// @description Compact Android Multi-Bot Analysis Lab with hide and restore
+// @version      1.31.0
+// @description M1 live tick-follow journal mode with compact Android Multi-Bot panel
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -4583,8 +4583,7 @@ function __CSPV13VirtualEngine(options) {
       if (TF === 1) {
         if (!virtualCanOpen()) { aiNote = virtualState.open ? 'Virtual trade \u0987\u09a4\u09bf\u09ae\u09a7\u09cd\u09af\u09c7 \u099a\u09b2\u099b\u09c7' : 'Virtual cooldown \u099a\u09b2\u099b\u09c7'; return; }
         if (!virtualOpen(ev, sym, price, priceTs)) return;
-        try { lossShadowOpen(signalDir, sym, price, priceTs, ev); } catch (shadowOpenErr) { runtimeLog('warn','Reverse shadow entry failed',shadowOpenErr); }
-        try { lateShadowOpen(signalDir, sym, price, priceTs); } catch (e) { runtimeLog('warn','Late shadow open failed',e); }
+        // Reverse and Wrong Entry Lab are intentionally disconnected from the M1 live path.
       }
       const trainingEntry=mixedIsActive()?{signalDir:signalDir,cycleIndex:ev.mixedCycleIndex,deliberateError:!!ev.mixedDeliberateError}:null;
       const rb = reasonBn(ev);
@@ -4647,7 +4646,7 @@ function __CSPV13VirtualEngine(options) {
       alertEnter(ev.dir, ev.tier, ev.left, rb);
       // Real auto-click runs only after the user explicitly enables it in its own panel.
       // It receives the original visible signal; the REVERSE switch controls site direction.
-      if (TF === 1 && acOn) acTryAutoClick(log.tradeId || ('entry_' + log.ts), signalDir);
+      // M1 tick-follow mode is journal-only: no Auto-Click/live order path.
       saveState();
     }
 
@@ -4943,9 +4942,23 @@ function __CSPV13VirtualEngine(options) {
         const srt = offs.slice().sort(function (a, b) { return a - b; });
         offsetMs = srt[Math.floor(0.8 * (srt.length - 1))];
       }
+      const tickFollowPreviousPrice = price;
+      const tickFollowPreviousTs = priceTs;
       price = p;
       priceTime = nowL;
       priceTs = tsMs;
+      // M1 LIVE TICK FOLLOW: only the immediately previous accepted tick may set direction.
+      // No candle, indicator, strategy, learner, reverse lab or loss lab is consulted.
+      if (TF === 1 && Number.isFinite(tickFollowPreviousPrice) &&
+          Number.isFinite(tickFollowPreviousTs) && Number(tsMs) > Number(tickFollowPreviousTs) &&
+          Number(tsMs) - Number(tickFollowPreviousTs) <= 15000 &&
+          nowL - priceTime <= 3000 && Number(p) !== Number(tickFollowPreviousPrice)) {
+        const tickFollowDirection = Number(p) > Number(tickFollowPreviousPrice) ? 'BUY' : 'SELL';
+        const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
+          smcEntryReason:'LIVE_TICK_COMPARE_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
+          setupFingerprint:null,guardTags:['TICK_FOLLOW_ONLY']};
+        try { startTrade(tickFollowEvent); } catch (tickFollowErr) { runtimeLog('error','Tick-follow journal entry failed',tickFollowErr); }
+      }
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
       buildTick(tsMs, p, false);
@@ -5464,6 +5477,7 @@ function __CSPV13VirtualEngine(options) {
     }
 
     function acTryAutoClick(id, dir) {
+      if (TF === 1) return false;
       if (!acOn) return false;
       if (dir !== 'BUY' && dir !== 'SELL') return false;
       id = String(id || '');
@@ -6754,11 +6768,16 @@ function __CSPV13VirtualEngine(options) {
         if (fixPending && nowT - fixStart > CFG.FIX_MAX_WAIT_SEC * 1000) { fixPending = false; } // v1.17.1: no rest period
         if (nowT - stats.t0 >= CFG.WINDOW_H * 3600000) rollWindow();
 
-        if (sec !== lastEvalSec) {
-          lastEvalSec = sec;
-          secondTick();
+        if (TF === 1) {
+          // M1 legacy candle/indicator/arm pipeline is disconnected from entry decisions.
+          arm = null;
+        } else {
+          if (sec !== lastEvalSec) {
+            lastEvalSec = sec;
+            secondTick();
+          }
+          armFast();
         }
-        armFast();
         if (priceTime && nowT - priceTime > 60000) status = 'No price for over a minute (live markets are closed on weekends; OTC markets stay open)';
         else if (wsTicks > 0 && nowT - priceTime < CFG.STALE_SEC * 1000) status = 'Live: Pocket Option stream';
         else if (wsTicks === 0 && wsMsgs > 0) status = 'WS connected, no price ticks parsed';
