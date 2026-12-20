@@ -34,7 +34,7 @@
         return Object.keys(bots).map(function (id) {
           const b = bots[id];
           return { id:b.id, name:b.name, version:b.version, analysis:b.analysis, candle:b.candle, decision:b.decision, visible:b.visible, signal:b.signal, entry:b.entry,
-            wins:b.wins, losses:b.losses, draws:b.draws, status:b.status, updatedAt:b.updatedAt };
+            wins:b.wins, losses:b.losses, draws:b.draws, status:b.status, hasData:!!b.hasData, updatedAt:b.updatedAt };
         });
       }
       W.__CSPBotBridge = {
@@ -45,12 +45,13 @@
           const old=bots[id]||{};
           bots[id]=Object.assign(old,{id:id,name:String(meta&&meta.name||id),version:String(meta&&meta.version||old.version||'—'),analysis:old.analysis||'—',candle:old.candle||'—',decision:old.decision||'WAIT',visible:old.visible!==false,
             signal:old.signal||'—',entry:clean(old.entry,'—'),wins:Number(old.wins)||0,
-            losses:Number(old.losses)||0,draws:Number(old.draws)||0,status:'CONNECTED',updatedAt:Date.now()});
+            losses:Number(old.losses)||0,draws:Number(old.draws)||0,status:old.hasData?(old.status||'LIVE'):'WAITING_FOR_DATA',hasData:!!old.hasData,updatedAt:old.updatedAt||Date.now()});
           emit(); return true;
         },
         publish:function (id, data) {
           id=String(id||'').trim(); if(!id||!bots[id]||!data||typeof data!=='object') return false;
           const b=bots[id];
+          b.hasData=true;
           if(data.signal!==undefined)b.signal=String(data.signal).slice(0,24);
           if(data.decision!==undefined)b.decision=String(data.decision).slice(0,16);
           if(data.analysis!==undefined)b.analysis=String(data.analysis).slice(0,180);
@@ -58,7 +59,7 @@
           if(data.version!==undefined)b.version=String(data.version).slice(0,32);
           if(data.entry!==undefined)b.entry=data.entry;
           ['wins','losses','draws'].forEach(function(k){if(Number.isFinite(Number(data[k]))&&Number(data[k])>=0)b[k]=Math.floor(Number(data[k]));});
-          if(data.status!==undefined)b.status=String(data.status).slice(0,32);
+          if(data.status!==undefined)b.status=String(data.status).slice(0,32);else b.status='LIVE';
           b.updatedAt=Date.now();emit();return true;
         },
         unregister:function(id){id=String(id||'');if(!bots[id])return false;delete bots[id];emit();return true;},
@@ -6255,7 +6256,7 @@ trades.push({
           const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
           const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
-          const ageSec=Math.max(0,Math.round((Date.now()-b.updatedAt)/1000));const liveStatus=ageSec>15?'STALE':b.status;
+          const ageSec=Math.max(0,Math.round((Date.now()-b.updatedAt)/1000));const liveStatus=!b.hasData?'WAITING FOR SCRIPT':(ageSec>15?'STALE':b.status);
           detail.textContent='ID: '+b.id+' | Version: '+b.version+'\\nDecision: '+b.decision+' | Signal: '+b.signal+'\\nAnalysis: '+b.analysis+'\\nCandle: '+b.candle+'\\nEntry: '+String(b.entry)+'\\nStatus: '+liveStatus+'\\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\\nUpdated: '+ageSec+'s ago';
           open.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
           const hide=document.createElement('button');hide.textContent='Hide';hide.style.cssText='background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:9px;padding:4px;';
@@ -6272,18 +6273,15 @@ trades.push({
       appPickerBtn.textContent='+ Add Bot';
       appPickerBtn.style.cssText='background:#2563eb;color:#fff;border:0;border-radius:5px;padding:4px 8px;font-size:10px;font-weight:700;';
       appPickerBtn.addEventListener('click',function(){
-        const name=window.prompt('বটের নাম লিখুন (যেমন CSP M1 SMC Integrated):');
+        const name=window.prompt('শুধু বটের নাম লিখুন:');
         if(!name||!name.trim())return;
-        const version=window.prompt('বটের ভার্সন লিখুন (যেমন 1.27.0):');
-        if(!version||!version.trim())return;
-        const suggested=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-v'+version.trim().replace(/[^a-z0-9]+/gi,'');
-        const id=window.prompt('এই বটের আলাদা ID দিন। একই বটের নতুন ভার্সনে পুরোনো ID রাখুন।',suggested);
-        if(!id||!id.trim())return;
         const bridge=W.__CSPBotBridge;
         if(!bridge||!bridge.register){alert('Dashboard bridge পাওয়া যায়নি। মূল CSP userscript চালু করে পেজ reload করুন।');return;}
-        const ok=bridge.register(id.trim(),{name:name.trim(),version:version.trim()});
-        if(!ok){alert('বট যোগ করা যায়নি। ID খালি বা ২০টি বটের সীমা পূর্ণ হয়েছে।');return;}
-        alert('পরিচয় যোগ হয়েছে। এখন এই বটের আসল userscript-এ connector adapter বসিয়ে signal/analysis publish করতে হবে। শুধু পরিচয় যোগ করলে লাইভ BUY/SELL আসবে না।');
+        const base=name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'bot';
+        let id=base, n=2;
+        while(bridge.snapshot().some(function(b){return b.id===id;})){id=base+'-'+n++;}
+        const ok=bridge.register(id,{name:name.trim(),version:'অটো'});
+        if(!ok){alert('বট যোগ করা যায়নি। সর্বোচ্চ ২০টি বট যোগ করা যাবে।');return;}
       });
       multiBotHead.appendChild(multiBotTitle);
       multiBotHead.appendChild(appPickerBtn);
