@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.32.0
-// @description Tick-follow-only M1 journal mode, compact bot panel and app launcher
+// @version      1.33.0
+// @description Isolated M1 tick-follow-only journal mode, compact panel and app launcher
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -4675,6 +4675,7 @@ function __CSPV13VirtualEngine(options) {
 
     // M1 direction switch. Set M1_CANDLE_ONLY=false to restore the previous SMC indicator path.
     function m1ConfirmEligible(ev, E) {
+      if (TF === 1) return false; // legacy M1 signal approval is disconnected.
       if (TF !== 1 || !ev || !ev.ready) return false;
       if (fixPending || (restUntil && Date.now() < restUntil) || feedGapGuard.block(srvNow())) return false;
       if (M1_CANDLE_ONLY) {
@@ -4701,6 +4702,7 @@ function __CSPV13VirtualEngine(options) {
 
     // v16: final fresh validation shared by CONFIRM and PULLBACK. Scoped strictly to 1M.
     function validateEntry1M(a, left) {
+      if (TF === 1) return {ok:false,reason:'M1 legacy validation disconnected'};
       if (TF !== 1) return { ok: true, ev: null };
       if (!a || !cur || !price || priceAgeMs() > 3000 || feedGapGuard.block(srvNow()))
         return { ok: false, reason: '\u09a1\u09c7\u099f\u09be \u09aa\u09c1\u09b0\u09cb\u09a8\u09cb \u09ac\u09be feed gap \u0986\u099b\u09c7' };
@@ -4800,6 +4802,7 @@ function __CSPV13VirtualEngine(options) {
 
     // the entry itself (used by both entry modes)
     function doEnter(a, left) {
+      if (TF === 1) return; // M1 legacy arm path is disabled; only direct tick-follow may enter.
       if (fixPending || (restUntil && Date.now() < restUntil) || trades.length || !cur) { if (TF === 1) { if (trades.length) CSP_SMC.countReject('openTrade'); else if (restUntil && Date.now() < restUntil) CSP_SMC.countReject('cooldown'); else CSP_SMC.countReject('other'); } arm = null; return; }
       if (TF === 1) {
         const check = validateEntry1M(a, left);
@@ -4852,6 +4855,7 @@ function __CSPV13VirtualEngine(options) {
 
     // runs about 4 times per second while a signal is armed: tracks the price, handles failure / timeout, and in PULLBACK mode the entry
     function armFast() {
+      if (TF === 1) return; // M1 tick-follow entries are processed synchronously on accepted ticks.
       if (!arm || trades.length || !cur || price === null) return;
       const a = arm;
       if (a.t !== cur.t) { arm = null; return; }
@@ -5769,6 +5773,7 @@ function __CSPV13VirtualEngine(options) {
 
     // ---------- per-second work ----------
     function secondTick() {
+      if (TF === 1) return; // no candle/indicator/trend/learner decision path in M1.
       lastEvalAt = Date.now();
       if (cur && leanCandle !== cur.t) { leanHist = []; leanCandle = cur.t; }
       if (arm && (!cur || arm.t !== cur.t)) arm = null;
