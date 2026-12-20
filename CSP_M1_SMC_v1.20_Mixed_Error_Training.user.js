@@ -4485,15 +4485,9 @@ function __CSPV13VirtualEngine(options) {
       e.approx = TF === 1 ? false : ((tr.endTs - tr.lastTs) > 8000);
       e.mae = TF === 1 ? maxAdverseMove : Math.round(tr.mae / atrU * 100) / 100;
       e.why = (result === 'LOSS' && !e.approx) ? whyTags(tr, prof / total, mfeA) : [];
-      if(TF===1){
-        const snap=e.entryReasonSnapshot||{}, tags=[];
-        if(result==='LOSS') tags.push.apply(tags,__CSPV13TagEngine({}).classifyLoss(snap,tr.flowReversed,tr.dir));
-        else if(result==='WIN') tags.push.apply(tags,__CSPV13TagEngine({}).classifyWin(tr.flowAligned));
-        e.reasonTags=tags;
-        try { CSP_SMC.recordReasonTags(e.tradeId||e.ts,result,tags); } catch(tagErr) { runtimeLog('error','M1 reason-tag statistics failed',tagErr); }
-      }
+      if(TF===1) e.reasonTags=[];
       if (result === 'WIN') stats.wins += 1; else if (result === 'LOSS') stats.losses += 1; else stats.draws = (stats.draws || 0) + 1;
-      if (!e.approx && (result !== 'DRAW' || TF !== 1)) {
+      if (TF !== 1 && !e.approx && result !== 'DRAW') {
         const mk = mkOf(tr.sym);
         mk.hist.push(win ? 1 : 0);
         while (mk.hist.length > 50) mk.hist.shift();
