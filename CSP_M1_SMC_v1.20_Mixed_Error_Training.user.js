@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
+// @name         CSP M1 Live Tick Follow + Real Bot Panels
 // @namespace local.signal.scanner.v18
-// @version      1.34.0
-// @description M1 tick-follow journal with clearly labeled virtual tests and app launcher
+// @version      1.35.0
+// @description M1 live tick-follow journal with opt-in correctly directed order click and up to 10 connected real-bot panels
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
