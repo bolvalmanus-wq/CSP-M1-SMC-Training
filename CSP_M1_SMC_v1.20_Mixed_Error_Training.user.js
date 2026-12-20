@@ -6244,17 +6244,18 @@ trades.push({
       multiBotTitle.textContent='CONNECTED REAL BOTS (MAX 20)';
       multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
+      multiBotList.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;width:100%;';
       function renderRealBots(rows) {
         multiBotList.textContent='';
         const visible=(rows||[]).filter(function(b){return b.visible;});
         const hidden=(rows||[]).filter(function(b){return !b.visible;});
         if(!visible.length){const empty=document.createElement('div');empty.textContent='এখনও কোনো বট connector দিয়ে যুক্ত হয়নি।';multiBotList.appendChild(empty);}
         visible.forEach(function(b){
-          const card=document.createElement('div');card.style.cssText='display:inline-block;vertical-align:top;resize:both;overflow:auto;min-width:125px;min-height:54px;max-width:100%;margin:3px;padding:5px;border:1px solid #334155;border-radius:5px;background:#172033;';
+          const card=document.createElement('div');card.style.cssText='box-sizing:border-box;resize:both;overflow:auto;min-width:0;min-height:54px;max-width:100%;padding:5px;border:1px solid #334155;border-radius:5px;background:#172033;';
           const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
           const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
-          detail.textContent='ID: '+b.id+' | Version: '+b.version+'\nDecision: '+b.decision+' | Signal: '+b.signal+'\nAnalysis: '+b.analysis+'\nCandle: '+b.candle+'\nEntry: '+String(b.entry)+'\nStatus: '+b.status+'\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\nUpdated: '+Math.max(0,Math.round((Date.now()-b.updatedAt)/1000))+'s ago';
+          const ageSec=Math.max(0,Math.round((Date.now()-b.updatedAt)/1000));const liveStatus=ageSec>15?'STALE':b.status;\n          detail.textContent='ID: '+b.id+' | Version: '+b.version+'\\nDecision: '+b.decision+' | Signal: '+b.signal+'\\nAnalysis: '+b.analysis+'\\nCandle: '+b.candle+'\\nEntry: '+String(b.entry)+'\\nStatus: '+liveStatus+'\\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\\nUpdated: '+ageSec+'s ago';
           open.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
           const hide=document.createElement('button');hide.textContent='Hide';hide.style.cssText='background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:9px;padding:4px;';
           hide.addEventListener('click',function(){W.__CSPBotBridge.hide(b.id);});
@@ -6267,11 +6268,10 @@ trades.push({
       const multiBotHead=document.createElement('div');
       multiBotHead.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:5px;';
       const appPickerBtn=document.createElement('button');
-      appPickerBtn.textContent='+ Apps';
+      appPickerBtn.textContent='+ Connector';
       appPickerBtn.style.cssText='background:#2563eb;color:#fff;border:0;border-radius:5px;padding:4px 8px;font-size:10px;font-weight:700;';
       appPickerBtn.addEventListener('click',function(){
-        try { W.location.href='cspcompanion://apps'; }
-        catch(e) { try { acSetStatus('Companion app not installed yet','#f59e0b'); } catch(_) {} }
+        alert('নতুন বট যুক্ত করতে BOT_CONNECTOR_TEMPLATE.md নির্দেশিকা অনুসরণ করুন। একই বটের নতুন ভার্সনে একই Bot ID রেখে META.version বদলান। একই সঙ্গে একাধিক ভার্সন তুলনা করতে চাইলে প্রতিটির জন্য আলাদা Bot ID দিন। প্রতিটি স্ক্রিপ্টকে নিজের signal/decision/analysis/W-L ফল bridge.publish() করতে হবে। শুধু নাম/ভার্সন যোগ করলে বাস্তব সিগন্যাল তৈরি হবে না।');
       });
       multiBotHead.appendChild(multiBotTitle);
       multiBotHead.appendChild(appPickerBtn);
