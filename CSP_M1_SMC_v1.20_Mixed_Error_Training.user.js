@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.31.0
-// @description M1 live tick-follow journal mode with compact Android Multi-Bot panel
+// @version      1.32.0
+// @description Tick-follow-only M1 journal mode, compact bot panel and app launcher
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -5539,8 +5539,8 @@ function __CSPV13VirtualEngine(options) {
         const revBtn = acPanelEl.querySelector('#csp-ac-rev');
         const sizeBtn = acPanelEl.querySelector('#csp-ac-size');
         const colBtn = acPanelEl.querySelector('#csp-ac-col');
-        if (onBtn) { onBtn.textContent = 'AUTO-CLICK: ' + (acOn ? 'ON' : 'OFF'); onBtn.disabled=false; onBtn.style.background=acOn?'#b91c1c':'#475569'; }
-        if (revBtn) { revBtn.textContent = 'REVERSE: ' + (acReverse ? 'ON' : 'OFF'); revBtn.style.background = acReverse ? '#2563eb' : '#6b7280'; }
+        if (onBtn) { onBtn.textContent = TF===1 ? 'AUTO-CLICK: DISCONNECTED' : ('AUTO-CLICK: ' + (acOn ? 'ON' : 'OFF')); onBtn.disabled=TF===1; onBtn.style.background=TF===1?'#334155':(acOn?'#b91c1c':'#475569'); }
+        if (revBtn) { revBtn.textContent = TF===1 ? 'REVERSE: DISCONNECTED' : ('REVERSE: ' + (acReverse ? 'ON' : 'OFF')); revBtn.disabled=TF===1; revBtn.style.background = TF===1?'#334155':(acReverse ? '#2563eb' : '#6b7280'); }
         if (sizeBtn) sizeBtn.textContent = 'A:' + (AC_SIZE_LABELS[acSizeIdx] || 'M');
         if (colBtn) colBtn.textContent = acCollapsed ? '\u25b4' : '\u25be';
         if (acBodyEl) acBodyEl.style.display = acCollapsed ? 'none' : 'block';
@@ -6066,6 +6066,17 @@ function __CSPV13VirtualEngine(options) {
       toggle.textContent = '[-]';
       toggle.style.cssText = 'padding:8px;cursor:pointer;color:#94a3b8;';
       title.appendChild(handleEl);
+      const appLaunchBtn=document.createElement('button');
+      appLaunchBtn.textContent='APP';
+      appLaunchBtn.title='Open another app/site; use Android split screen to view alongside the bot';
+      appLaunchBtn.style.cssText='margin-right:5px;padding:5px 8px;background:#1e3a8a;color:#fff;border:1px solid #475569;border-radius:5px;font-size:10px;';
+      appLaunchBtn.addEventListener('click',function(){
+        const raw=window.prompt('অন্য অ্যাপ/সাইটের URL লিখুন (যেমন https://m.youtube.com বা https://m.facebook.com):','https://m.youtube.com');
+        if(!raw)return;
+        let url;try{url=new URL(raw);if(url.protocol!=='https:'&&url.protocol!=='http:')throw new Error('URL');}catch(e){topNote('সঠিক http/https URL দিন','#92400e',2500);return;}
+        window.open(url.href,'_blank');
+      });
+      title.appendChild(appLaunchBtn);
       title.appendChild(toggle);
 
       let drag = null;
