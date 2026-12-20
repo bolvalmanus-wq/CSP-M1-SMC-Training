@@ -1,66 +1,97 @@
-# CSP Multi-Bot Connector (up to 20 bots)
+# CSP Multi-Bot Connector — Version registration and live adapter
 
-The main Pocket Option userscript now exposes `unsafeWindow.__CSPBotBridge` / `window.__CSPBotBridge` with a 20-bot registry.
+This connector feeds the existing Pocket Option multi-bot panel. The panel accepts up to 20 **real publishers**. It does not invent a signal, analyse candles for another script, or execute an order.
 
-## Important
+## Your version list
 
-A connector transports a bot's **own** output to the dashboard. It does not create an analysis engine, infer signals from another script, or execute trades on that bot's behalf. Each bot must publish its own signal/analysis from its existing logic.
+Use these stable IDs as the starting inventory:
 
-## Adapter template
+| Script label | Version | Suggested Bot ID |
+|---|---:|---|
+| CSP M1 SMC Integrated | 1.27.0 | `csp-m1-smc-v127` |
+| CSP M1 SMC Integrated — Score Threshold 10 + Late Entry Lab | 1.24.0 | `csp-m1-smc-v124` |
+| CSP M1 SMC Integrated | 1.23.0 | `csp-m1-smc-v123` |
+| CSP M1 SMC Integrated — Virtual Timing Lab | 1.21.0 | `csp-m1-smc-v121` |
+| CSP M1 SMC Integrated — Auto Entry | 1.18.0 | `csp-m1-smc-v118` |
+| CSP M1 SMC Integrated — Continuous Entries | 1.17.1 | `csp-m1-smc-v1171` |
+| CSP M1 SMC Integrated | 1.15.1 | `csp-m1-smc-v1151` |
 
-Add this adapter to each compatible userscript, changing the ID/name/version and connecting the placeholder values to that script's actual variables:
+These are **registration identities only**. A row appears as a live bot only after that exact script is enabled on the same Pocket Option page and its adapter publishes real values.
+
+## How to change a version later
+
+- **Replace/update one bot:** keep its Bot ID unchanged and change `META.version` and (if needed) `META.name`. The same card is updated; it will not create a duplicate.
+- **Compare two versions at the same time:** give each version a different Bot ID, such as `csp-m1-smc-v127` and `csp-m1-smc-v128`. Enable both scripts, each with its own adapter.
+- Do not use the same Bot ID for two simultaneously running scripts: they will overwrite the same card.
+- A version label alone does not load or run that version. Install/enable its actual userscript in Mises first.
+
+## Adapter code
+
+Place this block **inside the target userscript**, after its main variables/functions are available. Replace every `YOUR_...` expression with that script's actual variable or getter. Do not leave placeholder identifiers in a live script.
 
 ```js
-(function connectThisBot() {
+(function cspMultiBotAdapter() {
   const W = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
-  const BOT_ID = 'my-bot-unique-id'; // unique for every script/version instance
-  const META = { name: 'My Bot', version: '1.0.0' };
+  const BOT_ID = 'csp-m1-smc-v127'; // unique when running versions side-by-side
+  const META = { name: 'CSP M1 SMC Integrated', version: '1.27.0' };
 
   function connect() {
     const bridge = W.__CSPBotBridge;
-    if (!bridge || typeof bridge.register !== 'function') return false;
+    if (!bridge || typeof bridge.register !== 'function' ||
+        typeof bridge.publish !== 'function') return false;
+
     if (!bridge.register(BOT_ID, META)) return false;
 
-    function publish() {
-      // Replace these placeholders with THIS bot's actual live variables.
+    function publishOwnState() {
+      // Map these to THIS script's real internal values:
       bridge.publish(BOT_ID, {
-        signal: mySignal,          // e.g. BUY / SELL / WAIT
-        decision: myDecision,      // e.g. BUY / SELL / WAIT
-        analysis: myAnalysisText,  // concise explanation of this bot's reasoning
-        candle: myCandleSummary,   // e.g. M1 bullish body / bearish body
-        entry: myEntryPrice,
-        wins: myWins,
-        losses: myLosses,
-        draws: myDraws,
+        decision: YOUR_DECISION,       // BUY / SELL / WAIT
+        signal: YOUR_SIGNAL,
+        analysis: YOUR_ANALYSIS_TEXT,
+        candle: YOUR_CANDLE_SUMMARY,
+        entry: YOUR_ENTRY_PRICE,
+        wins: YOUR_WIN_COUNT,
+        losses: YOUR_LOSS_COUNT,
+        draws: YOUR_DRAW_COUNT,
         status: 'LIVE',
         version: META.version
       });
     }
 
-    // Call publish() whenever this bot updates its signal, entry or result.
-    // Also call it once after registration to show its initial state.
-    publish();
+    // Call publishOwnState() at the exact points where this bot updates
+    // its signal/analysis and when a trade outcome is recorded.
+    publishOwnState();
     return true;
   }
 
-  // The main script may load after this userscript; retry briefly until bridge exists.
-  let attempts = 0;
+  let tries = 0;
   const timer = setInterval(function () {
-    attempts++;
-    if (connect() || attempts >= 30) clearInterval(timer);
+    tries += 1;
+    if (connect() || tries >= 60) clearInterval(timer);
   }, 1000);
 })();
 ```
 
-## Dashboard fields
+If your script has no public variables, add a small publisher call inside its own decision/result functions. The bridge cannot safely guess private variables in another userscript's closure.
 
-Each card can show Bot ID, version, decision, signal, analysis, candle summary, entry, W/L/D, connection status and last-update age. Cards can be hidden/restored and resized.
+## Dashboard behavior
 
-## Constraints
+- Up to 20 registered bots.
+- Two compact columns on mobile; tap a bot header to expand its details.
+- Hide/restore per bot.
+- The details show ID, version, decision, signal, analysis, candle, entry, W/L/D, status and last update.
+- A publisher that has not updated for more than 15 seconds is labelled `STALE`. This is a connection-age warning, not proof the strategy stopped.
+- Only a successful `register()` plus real `publish()` creates a meaningful live card.
 
-- Enable the main dashboard userscript on the same Pocket Option page.
-- Enable each bot userscript separately and add/adapt its connector.
-- Give every independently running bot a unique ID; duplicate IDs update the same card.
-- A bot only reports the fields its own code actually supplies. If its internals are unknown, the adapter placeholders must be mapped by someone who can inspect that script.
-- The dashboard is observational. A displayed signal does not mean an order was executed.
-- Use demo mode while validating; do not assume live order execution has been tested.
+## Install / validate on Mises Browser Android
+
+1. Keep the main CSP dashboard userscript enabled.
+2. Enable one target bot userscript on the same Pocket Option tab.
+3. Add that bot's mapped adapter and save the userscript.
+4. Reload Pocket Option and check the card's ID, version and update age.
+5. Repeat for the other versions, using unique IDs if comparing concurrently.
+6. Validate in demo mode first. A dashboard signal is observational and does not prove an order was executed.
+
+## Current integration status
+
+The main dashboard bridge and card UI are committed. The seven version labels above have been recorded as the intended connector inventory, but their actual internal signal variables have **not** been mapped here because the seven complete userscript source files were not present in this repository path. Therefore this document does not claim that all seven are already live or fully connected.
