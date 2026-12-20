@@ -5026,20 +5026,25 @@ trades.push({
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
       buildTick(tsMs, p, false);
-      // Place the prepared forecast entry on the first tick of the new candle (<=1s).
+      // Read the new candle's initial direction for up to 2 seconds, then enter.
       if (TF === 1 && cur && m1NextEntryForecast &&
           Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
-          Number(tsMs) >= Number(cur.t) && Number(tsMs)-Number(cur.t) <= 1000 &&
+          Number(tsMs) >= Number(cur.t) && Number(tsMs)-Number(cur.t) <= 2000 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
         const f=m1NextEntryForecast;
-        const event={dir:f.dir,score:Math.abs(Number(f.score)||0),tier:1,left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
-          regime:'PRE_CANDLE_FORECAST',trend:'PRE_CANDLE_FORECAST',
-          smcEntryReason:f.reason+' | predicted '+f.dir+' | score '+(Number(f.score)||0).toFixed(3),
-          smcContextBias:'CANDLE_ONLY_PREVIEW',smcTimingDirection:f.dir,setupFingerprint:null,
-          guardTags:['PRE_CANDLE_FORECAST','ENTRY_WITHIN_FIRST_SECOND'],candleIntel1m:m1CandleAnalysis()};
+        const firstCandleDirection = Number(cur.c) > Number(cur.o) ? 'BUY'
+          : (Number(cur.c) < Number(cur.o) ? 'SELL' : f.dir);
+        const event={dir:firstCandleDirection,score:Math.abs(Number(f.score)||0),tier:1,
+          left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
+          regime:'NEW_CANDLE_FIRST_2S',trend:'NEW_CANDLE_FIRST_2S',
+          smcEntryReason:'New candle initial direction '+firstCandleDirection+
+            ' | pre-candle forecast '+f.dir+' | '+f.reason,
+          smcContextBias:'NEW_CANDLE_INITIAL_DIRECTION',smcTimingDirection:firstCandleDirection,
+          setupFingerprint:null,guardTags:['PRE_CANDLE_FORECAST','ENTRY_WITHIN_FIRST_TWO_SECONDS'],
+          candleIntel1m:m1CandleAnalysis()};
         m1NextEntryDoneCandle=Number(cur.t);
-        try { startTrade(event); } catch(err) { runtimeLog('error','M1 first-second forecast entry failed',err); }
+        try { startTrade(event); } catch(err) { runtimeLog('error','M1 first-two-second entry failed',err); }
         m1NextEntryForecast=null;
       }
       rt.push({ t: tsMs, p: p });
