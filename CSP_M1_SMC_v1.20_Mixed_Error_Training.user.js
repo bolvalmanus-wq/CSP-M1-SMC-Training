@@ -4721,7 +4721,7 @@ trades.push({
     function m1PrepareNextEntryForecast() {
       if (TF !== 1 || !cur || !isFinite(price)) return;
       const now = srvNow(), left = (Number(cur.t) + PER - now) / 1000;
-      if (left > 10 || left < 5) return;
+      if (left > 10 || left < 0) return;
       const targetT = Number(cur.t) + PER;
       if (m1NextEntryForecast && m1NextEntryForecast.targetT === targetT && m1NextEntryForecast.finalized) return;
       try {
