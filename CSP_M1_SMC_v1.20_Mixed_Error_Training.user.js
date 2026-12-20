@@ -23,6 +23,47 @@
   if (window.__sig1m16101) return;
   window.__sig1m16101 = true;
   const W = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+  // Shared page-context bridge. Each real userscript may register itself and
+  // publish its own live status; the panel never fabricates bot instances.
+  if (!W.__CSPBotBridge || W.__CSPBotBridge.__version !== 1) {
+    (function () {
+      const bots = Object.create(null), listeners = [];
+      function emit() { listeners.slice().forEach(function (fn) { try { fn(snapshot()); } catch (_) {} }); }
+      function clean(v, fallback) { return v === undefined || v === null ? fallback : v; }
+      function snapshot() {
+        return Object.keys(bots).map(function (id) {
+          const b = bots[id];
+          return { id:b.id, name:b.name, visible:b.visible, signal:b.signal, entry:b.entry,
+            wins:b.wins, losses:b.losses, draws:b.draws, status:b.status, updatedAt:b.updatedAt };
+        });
+      }
+      W.__CSPBotBridge = {
+        __version:1,
+        register:function (id, meta) {
+          id=String(id||'').trim(); if(!id) return false;
+          const old=bots[id]||{};
+          bots[id]=Object.assign(old,{id:id,name:String(meta&&meta.name||id),visible:old.visible!==false,
+            signal:old.signal||'—',entry:clean(old.entry,'—'),wins:Number(old.wins)||0,
+            losses:Number(old.losses)||0,draws:Number(old.draws)||0,status:'CONNECTED',updatedAt:Date.now()});
+          emit(); return true;
+        },
+        publish:function (id, data) {
+          id=String(id||'').trim(); if(!id||!bots[id]||!data||typeof data!=='object') return false;
+          const b=bots[id];
+          if(data.signal!==undefined)b.signal=String(data.signal).slice(0,24);
+          if(data.entry!==undefined)b.entry=data.entry;
+          ['wins','losses','draws'].forEach(function(k){if(Number.isFinite(Number(data[k]))&&Number(data[k])>=0)b[k]=Math.floor(Number(data[k]));});
+          if(data.status!==undefined)b.status=String(data.status).slice(0,32);
+          b.updatedAt=Date.now();emit();return true;
+        },
+        unregister:function(id){id=String(id||'');if(!bots[id])return false;delete bots[id];emit();return true;},
+        hide:function(id){if(!bots[id])return false;bots[id].visible=false;emit();return true;},
+        restore:function(id){if(!bots[id])return false;bots[id].visible=true;emit();return true;},
+        snapshot:snapshot,
+        subscribe:function(fn){if(typeof fn!=='function')return function(){};listeners.push(fn);fn(snapshot());return function(){const i=listeners.indexOf(fn);if(i>=0)listeners.splice(i,1);};}
+      };
+    })();
+  }
 
   function topNote(text, color, ms) {
     try {
@@ -4545,7 +4586,7 @@ function __CSPV13VirtualEngine(options) {
       const signalDir=ev.dir;
       const sym = activeSym;
       // M1 live tick-follow entries are journalled directly; virtual state never gates them.
-      const trainingEntry=mixedIsActive()?{signalDir:signalDir,cycleIndex:ev.mixedCycleIndex,deliberateError:!!ev.mixedDeliberateError}:null;
+      const trainingEntry=TF===1?null:(mixedIsActive()?{signalDir:signalDir,cycleIndex:ev.mixedCycleIndex,deliberateError:!!ev.mixedDeliberateError}:null);
       const rb = reasonBn(ev);
       const log = {
         ts: Date.now(), entryTime: priceTs, entryPrice: price, fx: 1, tf: TF, sym: sym, live: isLive(sym), type: ev.dir, tier: ev.tier, score: Math.abs(ev.score),
@@ -6201,13 +6242,32 @@ trades.push({
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
       multiBotPanelEl.style.cssText='font-size:11px;color:#e2e8f0;margin-top:5px;padding:5px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;line-height:1.25;max-width:100%;';
       const multiBotTitle=document.createElement('div');
-      multiBotTitle.textContent='REAL BOT CONNECTOR';
+      multiBotTitle.textContent='CONNECTED REAL BOTS';
       multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
-      multiBotList.textContent='এখানে শুধু connector-এ যুক্ত আসল বট দেখানো হবে। কোনো demo/virtual bot তৈরি করা হয় না।';
-      multiBotList.style.cssText='font-size:10px;color:#cbd5e1;';
+      function renderRealBots(rows) {
+        multiBotList.textContent='';
+        const visible=(rows||[]).filter(function(b){return b.visible;});
+        const hidden=(rows||[]).filter(function(b){return !b.visible;});
+        if(!visible.length){const empty=document.createElement('div');empty.textContent='এখনও কোনো বট connector দিয়ে যুক্ত হয়নি।';multiBotList.appendChild(empty);}
+        visible.forEach(function(b){
+          const card=document.createElement('div');card.style.cssText='margin:3px 0;padding:5px;border:1px solid #334155;border-radius:5px;background:#172033;';
+          const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
+          const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
+          const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
+          detail.textContent='Signal: '+b.signal+'\nEntry: '+String(b.entry)+'\nStatus: '+b.status+'\nW '+b.wins+' | L '+b.losses+' | D '+b.draws;
+          open.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
+          const hide=document.createElement('button');hide.textContent='Hide';hide.style.cssText='background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:9px;padding:4px;';
+          hide.addEventListener('click',function(){W.__CSPBotBridge.hide(b.id);});
+          line.appendChild(open);line.appendChild(hide);card.appendChild(line);card.appendChild(detail);multiBotList.appendChild(card);
+        });
+        if(hidden.length){const restoreTitle=document.createElement('div');restoreTitle.textContent='Hidden bots:';restoreTitle.style.cssText='margin-top:5px;color:#94a3b8;font-size:10px;';multiBotList.appendChild(restoreTitle);
+          hidden.forEach(function(b){const btn=document.createElement('button');btn.textContent='+ '+b.name;btn.style.cssText='margin:2px;padding:4px 7px;background:#14532d;color:#fff;border:1px solid #475569;border-radius:4px;font-size:9px;';btn.addEventListener('click',function(){W.__CSPBotBridge.restore(b.id);});multiBotList.appendChild(btn);});
+        }
+      }
       multiBotPanelEl.appendChild(multiBotTitle);
       multiBotPanelEl.appendChild(multiBotList);
+      W.__CSPBotBridge.subscribe(renderRealBots);
       [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, callEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
       box.appendChild(title);
       box.appendChild(bodyEl);
