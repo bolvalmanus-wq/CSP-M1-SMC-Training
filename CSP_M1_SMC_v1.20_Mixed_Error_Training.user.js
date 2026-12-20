@@ -4135,7 +4135,7 @@ function __CSPV13VirtualEngine(options) {
           row.closedAt = Date.now();
           row.outcome = { result: log.res, profitLoss: row.profitLoss, priceChange: log.diff, maxAdverseMove: row.maxAdverseMove, entryTime: row.entryTime, exitTime: log.exitTime || null, approximate: !!log.approx };
           updateTrade(row);
-          refreshLearner(rows.map(function (x) { return x.id === id ? row : x; }));
+          if (Number(row.timeframe) !== 1) refreshLearner(rows.map(function (x) { return x.id === id ? row : x; }));
         });
       }
       function refreshLearner(rows) {
@@ -4503,14 +4503,9 @@ function __CSPV13VirtualEngine(options) {
       }
       if (e.entryLocation && typeof e.entryLocation === 'object') e.entryLocation.result = e.res;
       logs.push(e);
-      if (TF === 1) { try { lossLabRecord(e); } catch (lossLabErr) { runtimeLog('warn', 'Loss Learning Lab record failed', lossLabErr); } }
+      // M1 outcomes are stored as W/L journal records only; no loss lab,
+      // auto-learning, loss signature, or mistake feedback runs on settlement.
       try { CSP_SMC.journalOutcome(e); } catch (journalOutcomeError) { e.smcJournalError = String(journalOutcomeError && journalOutcomeError.message || journalOutcomeError); }
-      if (TF === 1) { try { m1RecordOutcome(e); } catch (m1ReviewErr) { aiNote = 'M1 \u09ad\u09c1\u09b2 \u09ac\u09bf\u09b6\u09cd\u09b2\u09c7\u09b7\u09a3 \u09a4\u09cd\u09b0\u09c1\u099f\u09bf: ' + (m1ReviewErr.message || m1ReviewErr); } }
-      // v1.10: persist the losing entry's signature so the loss-memory veto can block repeats.
-      if (TF === 1 && result === 'LOSS' && !e.approx && e.lossSig) { try { lsigRecordLoss(e.lossSig); } catch (lsigErr) { runtimeLog('warn', 'Loss signature record failed', lsigErr); } }
-      // v1.11: full mistake post-mortem (context, verdicts, timing counterfactual) for every loss.
-      // Diagnostics only - never blocks future entries.
-      if (TF === 1 && result === 'LOSS' && !e.approx) { try { mistRecordLoss(tr, e); } catch (mistErr) { runtimeLog('warn', 'Mistake journal record failed', mistErr); } }
       saveLogs();
       saveStats();
       review();
@@ -4527,9 +4522,7 @@ function __CSPV13VirtualEngine(options) {
       // Runs AFTER LOSS_REST/fix decisions so a recovery never stacks on a cooldown.
       // SAFETY: the retry always uses the NORMAL stake path (no stake increase,
       // no martingale) and is hard-capped at one attempt per loss, two per hour.
-      if (TF === 1 && !e.approx && result === 'LOSS') {
-        try { attemptRecoveryEntry(tr, e); } catch (recErr) { runtimeLog('warn', 'Recovery entry failed', recErr); }
-      }
+      // M1 settlement never triggers automatic recovery or a second entry.
       if (TF === 1 && !e.approx && e.recoveryOf && result === 'WIN') RECOVERY.wins += 1;
     }
 
@@ -4580,11 +4573,7 @@ function __CSPV13VirtualEngine(options) {
     function startTrade(ev) {
       const signalDir=ev.dir;
       const sym = activeSym;
-      if (TF === 1) {
-        if (!virtualCanOpen()) { aiNote = virtualState.open ? 'Virtual trade \u0987\u09a4\u09bf\u09ae\u09a7\u09cd\u09af\u09c7 \u099a\u09b2\u099b\u09c7' : 'Virtual cooldown \u099a\u09b2\u099b\u09c7'; return; }
-        if (!virtualOpen(ev, sym, price, priceTs)) return;
-        // Reverse and Wrong Entry Lab are intentionally disconnected from the M1 live path.
-      }
+      // M1 live tick-follow entries are journalled directly; virtual state never gates them.
       const trainingEntry=mixedIsActive()?{signalDir:signalDir,cycleIndex:ev.mixedCycleIndex,deliberateError:!!ev.mixedDeliberateError}:null;
       const rb = reasonBn(ev);
       const log = {
@@ -4629,12 +4618,7 @@ function __CSPV13VirtualEngine(options) {
         } catch (m1e) { log.v16 = 1; log.analysisError = String(m1e && m1e.message || m1e); }
       }
       try { CSP_SMC.journalEntry(log, ev); } catch (journalEntryError) { log.smcJournalError = String(journalEntryError && journalEntryError.message || journalEntryError); }
-      if(TF===1&&virtualState.open){
-        virtualState.open.journalId=log.smcSnapshotId||null;virtualState.open.logId=log.tradeId||null;
-        if(trainingEntry)Object.assign(virtualState.open,{entryReason:log.entryReason,entryPattern:log.entryPattern||'UNKNOWN',entryAnalysis:log.entryAnalysis||null,entryPressure:log.entryPressure||null,entryVotes:log.entryVotes||null,entryFeatures:log.entryFeatures||null});
-        saveVirtual();
-      }
-      trades.push({
+trades.push({
         sym: sym, dir: ev.dir, tier: ev.tier, entry: price, entryTs: priceTs, endTs: TF === 1 ? priceTs + 60000 : cur.t + PER,
         lastTs: priceTs, lastPx: price, profMs: 0, lastProf: false, done: false, log: log,
         flowStartBuyerPct: TF===1&&safeSMCState().features&&safeSMCState().features.tickFlowWindows&&safeSMCState().features.tickFlowWindows['10s']?Number(safeSMCState().features.tickFlowWindows['10s'].buyerPct):null, flowUpTicks:0, flowDownTicks:0, flowLastPx:price, flowReversed:false, flowAligned:false,
@@ -4951,18 +4935,22 @@ function __CSPV13VirtualEngine(options) {
       price = p;
       priceTime = nowL;
       priceTs = tsMs;
-      // M1 LIVE TICK FOLLOW: only the immediately previous accepted tick may set direction.
-      // No candle, indicator, strategy, learner, reverse lab or loss lab is consulted.
+      // M1 LIVE TICK FOLLOW: compare only the newest accepted tick with the
+      // immediately previous accepted tick. One open entry per M1 candle.
       if (TF === 1 && Number.isFinite(tickFollowPreviousPrice) &&
           Number.isFinite(tickFollowPreviousTs) && Number(tsMs) > Number(tickFollowPreviousTs) &&
           Number(tsMs) - Number(tickFollowPreviousTs) <= 3000 &&
           Math.abs((Number(tsMs) - nowL) - Number(offsetMs || 0)) <= 3000 &&
           priceAgeMs() <= 3000 && Number(p) !== Number(tickFollowPreviousPrice)) {
         const tickFollowDirection = Number(p) > Number(tickFollowPreviousPrice) ? 'BUY' : 'SELL';
-        const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
-          smcEntryReason:'LIVE_TICK_COMPARE_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
-          setupFingerprint:null,guardTags:['TICK_FOLLOW_ONLY']};
-        try { startTrade(tickFollowEvent); } catch (tickFollowErr) { runtimeLog('error','Tick-follow journal entry failed',tickFollowErr); }
+        const hasOpenM1Entry = trades.some(function (tr) { return !tr.done && tr.sym === sym; });
+        const candleKey = cur && Number.isFinite(Number(cur.t)) ? Number(cur.t) : null;
+        if (!hasOpenM1Entry && candleKey !== null && lastEntryMin !== candleKey) {
+          const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
+            smcEntryReason:'LIVE_TICK_COMPARE_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
+            setupFingerprint:null,guardTags:['TICK_FOLLOW_ONLY']};
+          try { startTrade(tickFollowEvent); } catch (tickFollowErr) { runtimeLog('error','Tick-follow journal entry failed',tickFollowErr); }
+        }
       }
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
