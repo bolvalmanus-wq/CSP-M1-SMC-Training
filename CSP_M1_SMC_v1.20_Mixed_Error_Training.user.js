@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         CSP M1 SMC Integrated v1.24.0 Score Threshold 10 + Late Entry Lab
 // @namespace local.signal.scanner.v18
-// @version      1.28.0
-// @description M1 outcome-journal mode; ML cannot influence trading decisions
+// @version      1.29.0
+// @description M1 journal mode plus Android-safe virtual Multi-Bot Analysis Lab
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -4200,6 +4200,38 @@ function __CSPV13VirtualEngine(options) {
         sSet(MODE_KEY, mode);
         return { ok: true, reason: mode };
       }
+      // Android Multi-Bot Analysis Lab v1.0: bounded virtual-only tick-direction comparisons.
+      // Shared tick stream; 5 slots by default, hard cap 10 for mobile resource safety.
+      const multiBotLab = (function () {
+        const MAX_BOTS=10, DEFAULT_BOTS=5, EXPIRY_MS=16000, HISTORY_LIMIT=12;
+        const history=[]; const bots=[]; let running=true,lastUiAt=0,renderCallback=null;
+        function makeBot(i){return{id:i+1,lookback:i+1,wins:0,losses:0,draws:0,total:0,open:null,nextEntryAt:0};}
+        for(let i=0;i<DEFAULT_BOTS;i++)bots.push(makeBot(i));
+        function onTick(tick){
+          if(!tick||!Number.isFinite(tick.price)||!Number.isFinite(tick.timestamp))return;
+          history.push({t:Number(tick.timestamp),p:Number(tick.price)});if(history.length>HISTORY_LIMIT)history.shift();
+          if(!running)return;
+          bots.forEach(function(b){
+            if(b.open){
+              if(Number(tick.timestamp)<b.open.entryTime+EXPIRY_MS)return;
+              const d=Number(tick.price)-b.open.entryPrice;
+              const result=Math.abs(d)<1e-12?'DRAW':(((b.open.direction==='BUY'&&d>0)||(b.open.direction==='SELL'&&d<0))?'WIN':'LOSS');
+              b.total++;if(result==='WIN')b.wins++;else if(result==='LOSS')b.losses++;else b.draws++;
+              b.open=null;b.nextEntryAt=Number(tick.timestamp)+1000;return;
+            }
+            if(Number(tick.timestamp)<b.nextEntryAt||history.length<=b.lookback)return;
+            const base=history[history.length-1-b.lookback];if(!base)return;
+            const d=Number(tick.price)-base.p;if(Math.abs(d)<1e-12)return;
+            b.open={direction:d>0?'BUY':'SELL',entryPrice:Number(tick.price),entryTime:Number(tick.timestamp)};
+          });
+          if(renderCallback&&Date.now()-lastUiAt>=1000){lastUiAt=Date.now();try{renderCallback();}catch(e){}}
+        }
+        function addFive(){if(bots.length>=MAX_BOTS)return false;while(bots.length<Math.min(MAX_BOTS,bots.length+5))bots.push(makeBot(bots.length));return true;}
+        function reset(){bots.forEach(function(b){b.wins=0;b.losses=0;b.draws=0;b.total=0;b.open=null;b.nextEntryAt=0;});history.length=0;}
+        function getState(){return{running:running,count:bots.length,max:MAX_BOTS,expiryMs:EXPIRY_MS,bots:bots.map(function(b){const n=b.wins+b.losses;return{id:b.id,lookback:b.lookback,wins:b.wins,losses:b.losses,draws:b.draws,total:b.total,wr:n?Math.round(b.wins/n*100):null,open:b.open?b.open.direction:null};})};}
+        return{onTick:onTick,addFive:addFive,reset:reset,setRunning:function(v){running=!!v;},setRender:function(fn){renderCallback=fn;},getState:getState};
+      })();
+
       function onTick(tick) {
         if (!tick || !Number.isFinite(tick.price)) return;
         const previousTick=lastTick;
@@ -4207,6 +4239,7 @@ function __CSPV13VirtualEngine(options) {
           gapAt=Date.now(); arm=null; feedGapGuard.observe(previousTick.timestamp); feedGapGuard.observe(tick.timestamp); saveFeedGapState();
         }
         lastTick = tick;
+        try { multiBotLab.onTick(tick); } catch (multiBotErr) { runtimeLog('warn','Multi-Bot Lab tick failed',multiBotErr); }
         try { TickStore.add(tick); } catch (e) { runtimeLog('error', 'Tick Store ingest failed', e, tick.symbol || activeSym || 'UNKNOWN'); }
         if(Date.now()-lastShadowSettleAt>=250){lastShadowSettleAt=Date.now();try { settleShadowProbes(); } catch (shadowErr) { runtimeLog('warn','Shadow probe settlement failed',shadowErr); }}
         if(Date.now()-lastVirtualSettleAt>=100){lastVirtualSettleAt=Date.now();try { virtualTick(); } catch (virtualErr) { runtimeLog('error','Virtual settlement tick failed',virtualErr); }}
@@ -4253,7 +4286,7 @@ function __CSPV13VirtualEngine(options) {
       return {
         analyze: analyze, beforeEntry: beforeEntry, journalEntry: journalEntry, journalOutcome: journalOutcome,
         importConfig: importConfig, rollbackConfig:rollbackConfig, updateSettings:updateSettings, exportThresholdProposals:exportThresholdProposals, setMode: setMode, getRejectCounters: getRejectCounters, getEvaluationCounters:getEvaluationCounters, countReject: countReject, resetRejectCounters: resetRejectCounters, getState: function () { return { mode: mode, features: lastFeatures, decision: lastDecision, config: config, learner: learner, lastTick: lastTick, lastRejectReason: lastRejectReason, dbReady: dbReady, dbError: dbError, rejectCounters: getRejectCounters() }; },
-        getCandles: getCandles, refreshLearner: refreshLearner, maintainDOMFallback: maintainDOMFallback, registry: StrategyRegistry,
+        getCandles: getCandles, refreshLearner: refreshLearner, maintainDOMFallback: maintainDOMFallback, registry: StrategyRegistry, MultiBotLab: multiBotLab,
         recordReasonTags:recordReasonTags,getReasonTagStats:getReasonTagStats,getThresholdProposals:getThresholdProposals,
         CandleStore: CandleStore, TickStore: TickStore, FeatureEngine: FeatureEngine, WeightedDecisionEngine: WeightedDecisionEngine,
         getPriceAtOrAfter: getPriceAtOrAfter, TradeJournal: TradeJournal, PostTradeAnalyzer: PostTradeAnalyzer
@@ -6068,6 +6101,7 @@ function __CSPV13VirtualEngine(options) {
       virtualPanelEl = mkDiv('font-size:11px;color:#e2e8f0;margin-top:6px;padding:7px;background:#172554;border:1px solid #334155;border-radius:6px;white-space:pre-wrap;line-height:1.5;');
       virtualSettingsEl = mkDiv('display:flex;gap:4px;margin-top:4px;');
       smcPanelEl = mkDiv('font-size:11px;color:#cbd5e1;margin-top:5px;padding:6px;background:#111827;border:1px solid #334155;border-radius:6px;display:none;');
+      const multiBotPanelEl = mkDiv('font-size:10px;color:#e2e8f0;margin-top:6px;padding:7px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;white-space:pre-wrap;line-height:1.45;');
       smcTextEl = mkDiv('white-space:pre-wrap;line-height:1.45;');
       smcRejectEl = mkDiv('margin-top:5px;padding-top:4px;border-top:1px solid #334155;font-size:10px;color:#fbbf24;white-space:pre-wrap;line-height:1.4;');
       smcPasteEl = document.createElement('textarea');
@@ -6179,7 +6213,17 @@ function __CSPV13VirtualEngine(options) {
       virtualButton('Payout: '+safeSMCState().config.payoutPct+'%',function(){ const c=safeSMCState().config; const next=Number(c.payoutPct)>=95?50:Number(c.payoutPct)+5; const r=CSP_SMC.updateSettings({payoutPct:next}); if(r.ok){virtualState.payoutPct=next;virtualSettingsEl.children[1].textContent='Payout: '+next+'%';} else runtimeLog('warn','Payout config update rejected',r.reason); });
       virtualButton('\u09b0\u09bf\u09b8\u09c7\u099f',function(){ if(window.confirm('Virtual Trade-\u098f\u09b0 \u09b8\u09ac \u09aa\u09b0\u09bf\u09b8\u0982\u0996\u09cd\u09af\u09be\u09a8 \u0993 \u099a\u09b2\u09ae\u09be\u09a8 \u099f\u09cd\u09b0\u09c7\u09a1 \u09b0\u09bf\u09b8\u09c7\u099f \u0995\u09b0\u09ac\u09c7\u09a8?')) virtualReset(); });
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
-      [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, winEl, evEl, callEl, mistEl, virtualPanelEl, virtualSettingsEl, smcRejectEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
+      const multiBotTitle=document.createElement('div');multiBotTitle.textContent='MULTI-BOT ANALYSIS LAB | VIRTUAL ONLY';multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:3px;';
+      const multiBotText=document.createElement('div');
+      const multiBotActions=document.createElement('div');multiBotActions.style.cssText='display:flex;gap:4px;margin-top:5px;';
+      function multiBotButton(label,fn){const b=document.createElement('button');b.textContent=label;b.style.cssText='flex:1;padding:6px 2px;background:#1e3a8a;color:#fff;border:1px solid #475569;border-radius:5px;font-size:10px;';b.addEventListener('click',fn);multiBotActions.appendChild(b);return b;}
+      const multiBotRunBtn=multiBotButton('Pause Lab',function(){const st=CSP_SMC.MultiBotLab.getState();CSP_SMC.MultiBotLab.setRunning(!st.running);renderMultiBotPanel();});
+      multiBotButton('+5 Bots',function(){const ok=CSP_SMC.MultiBotLab.addFive();topNote(ok?'Multi-Bot slots: '+CSP_SMC.MultiBotLab.getState().count:'Mobile limit: maximum 10 virtual bots',ok?'#166534':'#92400e',2500);renderMultiBotPanel();});
+      multiBotButton('Reset',function(){if(W.confirm('Reset Multi-Bot virtual results?')){CSP_SMC.MultiBotLab.reset();renderMultiBotPanel();}});
+      multiBotPanelEl.appendChild(multiBotTitle);multiBotPanelEl.appendChild(multiBotText);multiBotPanelEl.appendChild(multiBotActions);
+      function renderMultiBotPanel(){const st=CSP_SMC.MultiBotLab.getState();multiBotRunBtn.textContent=st.running?'Pause Lab':'Resume Lab';multiBotText.textContent='Android profile: 8 GB RAM | initial 5 / cap 10\nShared live ticks | 16s virtual expiry | no live orders\nStatus: '+(st.running?'RUNNING':'PAUSED')+' | slots: '+st.count+'/'+st.max+'\n'+st.bots.map(function(b){return 'Bot '+String(b.id).padStart(2,'0')+' | '+b.lookback+'-tick momentum | W '+b.wins+' L '+b.losses+' D '+b.draws+' | WR '+(b.wr===null?'--':b.wr+'%')+' | '+(b.open?'OPEN '+b.open:'WAIT');}).join('\n')+'\nশুধু virtual তুলনা; ফল session-only, reload হলে reset হবে।';}
+      CSP_SMC.MultiBotLab.setRender(renderMultiBotPanel);renderMultiBotPanel();
+      [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, winEl, evEl, callEl, mistEl, virtualPanelEl, virtualSettingsEl, smcRejectEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
       box.appendChild(title);
       box.appendChild(bodyEl);
 
