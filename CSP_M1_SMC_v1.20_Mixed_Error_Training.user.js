@@ -4940,19 +4940,20 @@ trades.push({
       price = p;
       priceTime = nowL;
       priceTs = tsMs;
-      // M1 LIVE TICK FOLLOW: compare only the newest accepted tick with the
-      // immediately previous accepted tick. One open entry per M1 candle.
-      if (TF === 1 && Number.isFinite(tickFollowPreviousPrice) &&
+      // M1 CANDLE-ONLY: use the live candle body (latest price vs this
+      // candle's open). No indicators, historical candle votes or learned rules.
+      // Fresh tick continuity is still required; one open entry per M1 candle.
+      if (TF === 1 && cur && Number.isFinite(Number(cur.o)) &&
           Number.isFinite(tickFollowPreviousTs) && Number(tsMs) > Number(tickFollowPreviousTs) &&
           Number(tsMs) - Number(tickFollowPreviousTs) <= 3000 &&
           Math.abs((Number(tsMs) - nowL) - Number(offsetMs || 0)) <= 3000 &&
-          priceAgeMs() <= 3000 && Number(p) !== Number(tickFollowPreviousPrice)) {
-        const tickFollowDirection = Number(p) > Number(tickFollowPreviousPrice) ? 'BUY' : 'SELL';
+          priceAgeMs() <= 3000 && Number(p) !== Number(cur.o)) {
+        const tickFollowDirection = Number(p) > Number(cur.o) ? 'BUY' : 'SELL';
         const hasOpenM1Entry = trades.some(function (tr) { return !tr.done && tr.sym === sym; });
         const candleKey = cur && Number.isFinite(Number(cur.t)) ? Number(cur.t) : null;
         if (!hasOpenM1Entry && candleKey !== null && lastEntryMin !== candleKey) {
           const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
-            smcEntryReason:'LIVE_TICK_COMPARE_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
+            smcEntryReason:'LIVE_CANDLE_BODY_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
             setupFingerprint:null,guardTags:['TICK_FOLLOW_ONLY']};
           try { startTrade(tickFollowEvent); } catch (tickFollowErr) { runtimeLog('error','Tick-follow journal entry failed',tickFollowErr); }
         }
