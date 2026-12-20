@@ -6255,7 +6255,8 @@ trades.push({
           const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
           const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
-          const ageSec=Math.max(0,Math.round((Date.now()-b.updatedAt)/1000));const liveStatus=ageSec>15?'STALE':b.status;\n          detail.textContent='ID: '+b.id+' | Version: '+b.version+'\\nDecision: '+b.decision+' | Signal: '+b.signal+'\\nAnalysis: '+b.analysis+'\\nCandle: '+b.candle+'\\nEntry: '+String(b.entry)+'\\nStatus: '+liveStatus+'\\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\\nUpdated: '+ageSec+'s ago';
+          const ageSec=Math.max(0,Math.round((Date.now()-b.updatedAt)/1000));const liveStatus=ageSec>15?'STALE':b.status;
+          detail.textContent='ID: '+b.id+' | Version: '+b.version+'\\nDecision: '+b.decision+' | Signal: '+b.signal+'\\nAnalysis: '+b.analysis+'\\nCandle: '+b.candle+'\\nEntry: '+String(b.entry)+'\\nStatus: '+liveStatus+'\\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\\nUpdated: '+ageSec+'s ago';
           open.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
           const hide=document.createElement('button');hide.textContent='Hide';hide.style.cssText='background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:9px;padding:4px;';
           hide.addEventListener('click',function(){W.__CSPBotBridge.hide(b.id);});
