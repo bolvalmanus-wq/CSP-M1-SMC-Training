@@ -5256,7 +5256,7 @@ trades.push({
     const AC_SIZES = [0.85, 1.0, 1.2, 1.4];
     const AC_SIZE_LABELS = ['S', 'M', 'L', 'XL'];
     let acOn = flag(AC_KEYS.ON, false);
-    let acReverse = false; // M1 direction must never be reversed.
+    let acReverse = flag(AC_KEYS.REV, false);
     let acBuySelCustom = (typeof sGet(AC_KEYS.BUY) === 'string') ? sGet(AC_KEYS.BUY) : '';
     let acSellSelCustom = (typeof sGet(AC_KEYS.SELL) === 'string') ? sGet(AC_KEYS.SELL) : '';
     let acLastId = null;
@@ -5486,7 +5486,7 @@ trades.push({
       if (id === acLastId || acDoneIds.indexOf(id) >= 0) return false;
       const now = Date.now();
       if (now - acLastClickAt < AC_COOLDOWN_MS) { acSetStatus('cooldown - click skipped (' + (dir) + ')', '#f59e0b'); return false; }
-      const target = TF === 1 ? dir : (acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir);
+      const target = acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir;
       const found = acFindButton(target);
       if (!found || !found.el) {
         acSetStatus(target + ' button not found on page', '#ef4444');
@@ -5539,8 +5539,8 @@ trades.push({
         const revBtn = acPanelEl.querySelector('#csp-ac-rev');
         const sizeBtn = acPanelEl.querySelector('#csp-ac-size');
         const colBtn = acPanelEl.querySelector('#csp-ac-col');
-        if (onBtn) { onBtn.textContent = TF===1 ? 'AUTO-CLICK: DISCONNECTED' : ('AUTO-CLICK: ' + (acOn ? 'ON' : 'OFF')); onBtn.disabled=TF===1; onBtn.style.background=TF===1?'#334155':(acOn?'#b91c1c':'#475569'); }
-        if (revBtn) { revBtn.textContent = TF===1 ? 'REVERSE: DISCONNECTED' : ('REVERSE: ' + (acReverse ? 'ON' : 'OFF')); revBtn.disabled=TF===1; revBtn.style.background = TF===1?'#334155':(acReverse ? '#2563eb' : '#6b7280'); }
+        if (onBtn) { onBtn.textContent = 'AUTO-CLICK: ' + (acOn ? 'ON' : 'OFF'); onBtn.disabled=false; onBtn.style.background=acOn?'#b91c1c':'#475569'; }
+        if (revBtn) { revBtn.textContent = 'REVERSE: ' + (acReverse ? 'ON' : 'OFF'); revBtn.disabled=false; revBtn.style.background=acReverse?'#2563eb':'#6b7280'; }
         if (sizeBtn) sizeBtn.textContent = 'A:' + (AC_SIZE_LABELS[acSizeIdx] || 'M');
         if (colBtn) colBtn.textContent = acCollapsed ? '\u25b4' : '\u25be';
         if (acBodyEl) acBodyEl.style.display = acCollapsed ? 'none' : 'block';
