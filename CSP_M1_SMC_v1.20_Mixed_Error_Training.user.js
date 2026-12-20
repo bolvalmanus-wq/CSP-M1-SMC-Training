@@ -6260,7 +6260,18 @@ trades.push({
           hidden.forEach(function(b){const btn=document.createElement('button');btn.textContent='+ '+b.name;btn.style.cssText='margin:2px;padding:4px 7px;background:#14532d;color:#fff;border:1px solid #475569;border-radius:4px;font-size:9px;';btn.addEventListener('click',function(){W.__CSPBotBridge.restore(b.id);});multiBotList.appendChild(btn);});
         }
       }
-      multiBotPanelEl.appendChild(multiBotTitle);
+      const multiBotHead=document.createElement('div');
+      multiBotHead.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:5px;';
+      const appPickerBtn=document.createElement('button');
+      appPickerBtn.textContent='+ Apps';
+      appPickerBtn.style.cssText='background:#2563eb;color:#fff;border:0;border-radius:5px;padding:4px 8px;font-size:10px;font-weight:700;';
+      appPickerBtn.addEventListener('click',function(){
+        try { W.location.href='cspcompanion://apps'; }
+        catch(e) { try { acSetStatus('Companion app not installed yet','#f59e0b'); } catch(_) {} }
+      });
+      multiBotHead.appendChild(multiBotTitle);
+      multiBotHead.appendChild(appPickerBtn);
+      multiBotPanelEl.appendChild(multiBotHead);
       multiBotPanelEl.appendChild(multiBotList);
       W.__CSPBotBridge.subscribe(renderRealBots);
       [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, callEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
