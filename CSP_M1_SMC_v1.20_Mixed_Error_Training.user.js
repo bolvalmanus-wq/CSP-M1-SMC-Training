@@ -6279,6 +6279,7 @@ trades.push({
       multiBotPanelEl.appendChild(multiBotHead);
       multiBotPanelEl.appendChild(multiBotList);
       W.__CSPBotBridge.subscribe(renderRealBots);
+      setInterval(function(){try{renderRealBots(W.__CSPBotBridge.snapshot());}catch(e){}},5000);
       [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, callEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
       box.appendChild(title);
       box.appendChild(bodyEl);
