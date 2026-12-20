@@ -4249,9 +4249,7 @@ function __CSPV13VirtualEngine(options) {
         }
         lastTick = tick;
         try { TickStore.add(tick); } catch (e) { runtimeLog('error', 'Tick Store ingest failed', e, tick.symbol || activeSym || 'UNKNOWN'); }
-        if(Date.now()-lastShadowSettleAt>=250){lastShadowSettleAt=Date.now();try { settleShadowProbes(); } catch (shadowErr) { runtimeLog('warn','Shadow probe settlement failed',shadowErr); }}
-        if(Date.now()-lastVirtualSettleAt>=100){lastVirtualSettleAt=Date.now();try { virtualTick(); } catch (virtualErr) { runtimeLog('error','Virtual settlement tick failed',virtualErr); }}
-        try { lossShadowSettle(); } catch (reverseShadowErr) { runtimeLog('warn','Reverse shadow settlement failed',reverseShadowErr); }
+        // Reverse, wrong-entry and virtual labs are excluded from the live M1 tick path.
         if (tick.source === 'websocket' && !dispatchingDom) lastWsAt = Date.now();
         ticks.push({ ts: tick.timestamp, p: tick.price });
         const cutoff = Number(tick.timestamp) - 60000;
@@ -4634,9 +4632,9 @@ trades.push({
       lastEntryMin = cur.t;
       lastEntryAt = Date.now();
       alertEnter(ev.dir, ev.tier, ev.left, rb);
-      // Real auto-click runs only after the user explicitly enables it in its own panel.
-      // It receives the original visible signal; the REVERSE switch controls site direction.
-      // M1 tick-follow mode is journal-only: no Auto-Click/live order path.
+      // Live order execution is opt-in via the Auto-Click panel. M1 always
+      // sends the exact tick-follow direction; reverse mode is never applied.
+      if (TF === 1) { try { acTryAutoClick(log.tradeId || String(log.ts), ev.dir); } catch (clickErr) { acSetStatus('M1 order click failed: ' + String(clickErr && clickErr.message || clickErr), '#ef4444'); } }
       saveState();
     }
 
@@ -5256,7 +5254,7 @@ trades.push({
     const AC_SIZES = [0.85, 1.0, 1.2, 1.4];
     const AC_SIZE_LABELS = ['S', 'M', 'L', 'XL'];
     let acOn = flag(AC_KEYS.ON, false);
-    let acReverse = flag(AC_KEYS.REV, true);
+    let acReverse = false; // M1 direction must never be reversed.
     let acBuySelCustom = (typeof sGet(AC_KEYS.BUY) === 'string') ? sGet(AC_KEYS.BUY) : '';
     let acSellSelCustom = (typeof sGet(AC_KEYS.SELL) === 'string') ? sGet(AC_KEYS.SELL) : '';
     let acLastId = null;
@@ -5476,7 +5474,8 @@ trades.push({
     }
 
     function acTryAutoClick(id, dir) {
-      if (TF === 1) return false;
+      // M1 can execute only when the user explicitly enables Auto-Click.
+      // Direction is always the live M1 signal; no reverse mapping.
       if (!acOn) return false;
       if (dir !== 'BUY' && dir !== 'SELL') return false;
       id = String(id || '');
@@ -5485,7 +5484,7 @@ trades.push({
       if (id === acLastId || acDoneIds.indexOf(id) >= 0) return false;
       const now = Date.now();
       if (now - acLastClickAt < AC_COOLDOWN_MS) { acSetStatus('cooldown - click skipped (' + (dir) + ')', '#f59e0b'); return false; }
-      const target = acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir;
+      const target = TF === 1 ? dir : (acReverse ? (dir === 'BUY' ? 'SELL' : 'BUY') : dir);
       const found = acFindButton(target);
       if (!found || !found.el) {
         acSetStatus(target + ' button not found on page', '#ef4444');
@@ -6880,7 +6879,7 @@ trades.push({
 
     safeInterval(function () { hideOld(); ensureUI(); ensureBeacon(); }, 500, 'ensure-ui');
     safeInterval(saveState, 4000, 'save-state');
-    safeInterval(virtualTick, 500, 'virtual-tick');
+    // Virtual test engine intentionally not scheduled for live M1 operation.
     safeInterval(keepAliveAll, 5000, 'keep-alive');
     safeInterval(readPayout, 8000, 'read-payout');
     safeInterval(review, 600000, 'review');
