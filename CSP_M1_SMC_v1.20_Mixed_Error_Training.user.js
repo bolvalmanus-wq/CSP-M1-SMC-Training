@@ -4312,6 +4312,53 @@ function __CSPV13VirtualEngine(options) {
       } catch (e) { runtimeLog('warn', 'SMC state read failed; using warming state', e); }
       return { mode: 'WARMING', config: {}, features: {}, decision: { votes: [] }, learner: {}, dbReady: false, dbError: 'SMC state unavailable', rejectCounters: {} };
     }
+
+    // Publish this script's own live M1 state to the multi-bot dashboard.
+    // This is observation-only and does not change signal or order logic.
+    (function installOwnDashboardPublisher() {
+      const BOT_ID = 'csp-m1-smc-v135';
+      const BOT_META = { name: 'CSP M1 SMC Main', version: '1.35.0' };
+      let lastPublishedKey = '';
+      function publishOwnState() {
+        try {
+          const bridge = W.__CSPBotBridge;
+          if (!bridge || typeof bridge.register !== 'function' || typeof bridge.publish !== 'function') return;
+          bridge.register(BOT_ID, BOT_META);
+          const st = safeSMCState() || {};
+          const f = st.features || {};
+          const d = st.decision || {};
+          const dir = String(d.direction || 'NONE').toUpperCase();
+          const blocked = !!d.block || dir === 'NONE';
+          const signal = blocked ? 'WAIT' : (dir === 'BUY' || dir === 'SELL' ? dir : 'WAIT');
+          const reasons = Array.isArray(d.reasons) ? d.reasons.slice(0, 3).join('; ') : '';
+          const score = Number(d.score);
+          const analysis = [
+            f.asset || activeSym || 'M1',
+            'Regime: ' + String(d.regime || f.regime || 'WARMING'),
+            Number.isFinite(score) ? 'Score: ' + score.toFixed(2) : '',
+            reasons
+          ].filter(Boolean).join(' | ').slice(0, 180);
+          const c = f.lastCandle || null;
+          const candle = c
+            ? ('O ' + c.o + ' H ' + c.h + ' L ' + c.l + ' C ' + c.c)
+            : ('Price ' + (Number.isFinite(Number(f.price)) ? f.price : '—') + ' | ' + String(f.candlesAvailable || 0) + ' candles');
+          const key = [signal, analysis, candle, lastAnalysisAt || 0].join('|');
+          if (key === lastPublishedKey && Date.now() - (publishOwnState.lastAt || 0) < 4000) return;
+          lastPublishedKey = key;
+          publishOwnState.lastAt = Date.now();
+          bridge.publish(BOT_ID, {
+            version: BOT_META.version,
+            signal: signal,
+            decision: signal,
+            analysis: analysis || 'Waiting for M1 analysis',
+            candle: candle,
+            status: st.mode === 'WARMING' ? 'WARMING' : 'LIVE'
+          });
+        } catch (_) {}
+      }
+      publishOwnState();
+      setInterval(publishOwnState, 2000);
+    })();
     smcPayoutConfigReader = function(){ const c=safeSMCState().config||{}; return c.payoutPct; };
     try { W.__CSP_SMC = CSP_SMC; W.__CSP_TickStore = CSP_SMC.TickStore; } catch (_) {}
 
