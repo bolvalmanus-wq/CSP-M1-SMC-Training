@@ -2,7 +2,7 @@
 // @name         CSP M1 Live Tick Follow + Real Bot Panels
 // @namespace local.signal.scanner.v18
 // @version      1.35.0
-// @description M1 live tick-follow journal with opt-in correctly directed order click and up to 10 connected real-bot panels
+// @description M1 live tick-follow journal with opt-in correctly directed order click and up to 20 connected real-bot panels
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
 // persisted, never touches the dollar amount (read-only).
@@ -33,7 +33,7 @@
       function snapshot() {
         return Object.keys(bots).map(function (id) {
           const b = bots[id];
-          return { id:b.id, name:b.name, visible:b.visible, signal:b.signal, entry:b.entry,
+          return { id:b.id, name:b.name, version:b.version, analysis:b.analysis, candle:b.candle, decision:b.decision, visible:b.visible, signal:b.signal, entry:b.entry,
             wins:b.wins, losses:b.losses, draws:b.draws, status:b.status, updatedAt:b.updatedAt };
         });
       }
@@ -41,9 +41,9 @@
         __version:1,
         register:function (id, meta) {
           id=String(id||'').trim(); if(!id) return false;
-          if(!bots[id] && Object.keys(bots).length>=10) return false;
+          if(!bots[id] && Object.keys(bots).length>=20) return false;
           const old=bots[id]||{};
-          bots[id]=Object.assign(old,{id:id,name:String(meta&&meta.name||id),visible:old.visible!==false,
+          bots[id]=Object.assign(old,{id:id,name:String(meta&&meta.name||id),version:String(meta&&meta.version||old.version||'—'),analysis:old.analysis||'—',candle:old.candle||'—',decision:old.decision||'WAIT',visible:old.visible!==false,
             signal:old.signal||'—',entry:clean(old.entry,'—'),wins:Number(old.wins)||0,
             losses:Number(old.losses)||0,draws:Number(old.draws)||0,status:'CONNECTED',updatedAt:Date.now()});
           emit(); return true;
@@ -52,6 +52,10 @@
           id=String(id||'').trim(); if(!id||!bots[id]||!data||typeof data!=='object') return false;
           const b=bots[id];
           if(data.signal!==undefined)b.signal=String(data.signal).slice(0,24);
+          if(data.decision!==undefined)b.decision=String(data.decision).slice(0,16);
+          if(data.analysis!==undefined)b.analysis=String(data.analysis).slice(0,180);
+          if(data.candle!==undefined)b.candle=String(data.candle).slice(0,80);
+          if(data.version!==undefined)b.version=String(data.version).slice(0,32);
           if(data.entry!==undefined)b.entry=data.entry;
           ['wins','losses','draws'].forEach(function(k){if(Number.isFinite(Number(data[k]))&&Number(data[k])>=0)b[k]=Math.floor(Number(data[k]));});
           if(data.status!==undefined)b.status=String(data.status).slice(0,32);
@@ -6237,7 +6241,7 @@ trades.push({
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
       multiBotPanelEl.style.cssText='font-size:11px;color:#e2e8f0;margin-top:5px;padding:5px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;line-height:1.25;max-width:100%;';
       const multiBotTitle=document.createElement('div');
-      multiBotTitle.textContent='CONNECTED REAL BOTS (MAX 10)';
+      multiBotTitle.textContent='CONNECTED REAL BOTS (MAX 20)';
       multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
       function renderRealBots(rows) {
@@ -6250,7 +6254,7 @@ trades.push({
           const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
           const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
-          detail.textContent='Signal: '+b.signal+'\nEntry: '+String(b.entry)+'\nStatus: '+b.status+'\nW '+b.wins+' | L '+b.losses+' | D '+b.draws;
+          detail.textContent='ID: '+b.id+' | Version: '+b.version+'\nDecision: '+b.decision+' | Signal: '+b.signal+'\nAnalysis: '+b.analysis+'\nCandle: '+b.candle+'\nEntry: '+String(b.entry)+'\nStatus: '+b.status+'\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+'\nUpdated: '+Math.max(0,Math.round((Date.now()-b.updatedAt)/1000))+'s ago';
           open.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
           const hide=document.createElement('button');hide.textContent='Hide';hide.style.cssText='background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:9px;padding:4px;';
           hide.addEventListener('click',function(){W.__CSPBotBridge.hide(b.id);});
