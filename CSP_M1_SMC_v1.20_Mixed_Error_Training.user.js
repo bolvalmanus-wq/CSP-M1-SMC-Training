@@ -4200,34 +4200,6 @@ function __CSPV13VirtualEngine(options) {
         sSet(MODE_KEY, mode);
         return { ok: true, reason: mode };
       }
-      // Android Multi-Bot Analysis Lab v1.1: compact, hideable virtual strategy cards.
-      const multiBotLab=(function(){
-        const MAX_BOTS=10,EXPIRY_MS=16000,HISTORY_LIMIT=12,history=[],bots=[],hidden=[];
-        let running=true,lastUiAt=0,renderCallback=null,nextId=1;
-        function makeBot(lookback){return{id:nextId++,lookback:lookback,wins:0,losses:0,draws:0,total:0,open:null,nextEntryAt:0};}
-        for(let i=1;i<=5;i++)bots.push(makeBot(i));
-        function onTick(tick){
-          if(!tick||!Number.isFinite(tick.price)||!Number.isFinite(tick.timestamp))return;
-          history.push({t:Number(tick.timestamp),p:Number(tick.price)});if(history.length>HISTORY_LIMIT)history.shift();
-          if(running)bots.forEach(function(b){
-            if(b.open){if(Number(tick.timestamp)<b.open.entryTime+EXPIRY_MS)return;
-              const d=Number(tick.price)-b.open.entryPrice,res=Math.abs(d)<1e-12?'DRAW':(((b.open.direction==='BUY'&&d>0)||(b.open.direction==='SELL'&&d<0))?'WIN':'LOSS');
-              b.total++;if(res==='WIN')b.wins++;else if(res==='LOSS')b.losses++;else b.draws++;b.open=null;b.nextEntryAt=Number(tick.timestamp)+1000;return;}
-            if(Number(tick.timestamp)<b.nextEntryAt||history.length<=b.lookback)return;
-            const base=history[history.length-1-b.lookback],d=base?Number(tick.price)-base.p:0;if(Math.abs(d)<1e-12)return;
-            b.open={direction:d>0?'BUY':'SELL',entryPrice:Number(tick.price),entryTime:Number(tick.timestamp)};
-          });
-          if(renderCallback&&Date.now()-lastUiAt>=1000){lastUiAt=Date.now();try{renderCallback();}catch(e){}}
-        }
-        function hide(id){const i=bots.findIndex(function(x){return x.id===id;});if(i>=0)hidden.push(bots.splice(i,1)[0]);}
-        function restore(id){const i=hidden.findIndex(function(x){return x.id===id;});if(i>=0&&bots.length<MAX_BOTS)bots.push(hidden.splice(i,1)[0]);}
-        function add(){if(hidden.length)restore(hidden[0].id);else if(bots.length<MAX_BOTS)bots.push(makeBot(bots.length+1));}
-        function reset(){bots.concat(hidden).forEach(function(b){b.wins=0;b.losses=0;b.draws=0;b.total=0;b.open=null;b.nextEntryAt=0;});history.length=0;}
-        function snap(b){const n=b.wins+b.losses;return{id:b.id,lookback:b.lookback,wins:b.wins,losses:b.losses,draws:b.draws,total:b.total,wr:n?Math.round(b.wins/n*100):null,open:b.open?b.open.direction:null};}
-        function getState(){return{running:running,count:bots.length,hidden:hidden.length,max:MAX_BOTS,bots:bots.map(snap),hiddenBots:hidden.map(snap)};}
-        return{onTick:onTick,hide:hide,restore:restore,add:add,reset:reset,setRunning:function(v){running=!!v;},setRender:function(fn){renderCallback=fn;},getState:getState};
-      })();
-
       function onTick(tick) {
         if (!tick || !Number.isFinite(tick.price)) return;
         const previousTick=lastTick;
@@ -4235,7 +4207,6 @@ function __CSPV13VirtualEngine(options) {
           gapAt=Date.now(); arm=null; feedGapGuard.observe(previousTick.timestamp); feedGapGuard.observe(tick.timestamp); saveFeedGapState();
         }
         lastTick = tick;
-        try { multiBotLab.onTick(tick); } catch (multiBotErr) { runtimeLog('warn','Multi-Bot Lab tick failed',multiBotErr); }
         try { TickStore.add(tick); } catch (e) { runtimeLog('error', 'Tick Store ingest failed', e, tick.symbol || activeSym || 'UNKNOWN'); }
         if(Date.now()-lastShadowSettleAt>=250){lastShadowSettleAt=Date.now();try { settleShadowProbes(); } catch (shadowErr) { runtimeLog('warn','Shadow probe settlement failed',shadowErr); }}
         if(Date.now()-lastVirtualSettleAt>=100){lastVirtualSettleAt=Date.now();try { virtualTick(); } catch (virtualErr) { runtimeLog('error','Virtual settlement tick failed',virtualErr); }}
@@ -4282,7 +4253,7 @@ function __CSPV13VirtualEngine(options) {
       return {
         analyze: analyze, beforeEntry: beforeEntry, journalEntry: journalEntry, journalOutcome: journalOutcome,
         importConfig: importConfig, rollbackConfig:rollbackConfig, updateSettings:updateSettings, exportThresholdProposals:exportThresholdProposals, setMode: setMode, getRejectCounters: getRejectCounters, getEvaluationCounters:getEvaluationCounters, countReject: countReject, resetRejectCounters: resetRejectCounters, getState: function () { return { mode: mode, features: lastFeatures, decision: lastDecision, config: config, learner: learner, lastTick: lastTick, lastRejectReason: lastRejectReason, dbReady: dbReady, dbError: dbError, rejectCounters: getRejectCounters() }; },
-        getCandles: getCandles, refreshLearner: refreshLearner, maintainDOMFallback: maintainDOMFallback, registry: StrategyRegistry, MultiBotLab: multiBotLab,
+        getCandles: getCandles, refreshLearner: refreshLearner, maintainDOMFallback: maintainDOMFallback, registry: StrategyRegistry,
         recordReasonTags:recordReasonTags,getReasonTagStats:getReasonTagStats,getThresholdProposals:getThresholdProposals,
         CandleStore: CandleStore, TickStore: TickStore, FeatureEngine: FeatureEngine, WeightedDecisionEngine: WeightedDecisionEngine,
         getPriceAtOrAfter: getPriceAtOrAfter, TradeJournal: TradeJournal, PostTradeAnalyzer: PostTradeAnalyzer
@@ -6229,30 +6200,14 @@ trades.push({
       virtualButton('\u09b0\u09bf\u09b8\u09c7\u099f',function(){ if(window.confirm('Virtual Trade-\u098f\u09b0 \u09b8\u09ac \u09aa\u09b0\u09bf\u09b8\u0982\u0996\u09cd\u09af\u09be\u09a8 \u0993 \u099a\u09b2\u09ae\u09be\u09a8 \u099f\u09cd\u09b0\u09c7\u09a1 \u09b0\u09bf\u09b8\u09c7\u099f \u0995\u09b0\u09ac\u09c7\u09a8?')) virtualReset(); });
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
       multiBotPanelEl.style.cssText='font-size:11px;color:#e2e8f0;margin-top:5px;padding:5px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;line-height:1.25;max-width:100%;';
-      const multiBotTitle=document.createElement('div');multiBotTitle.textContent='SCRIPT v1.34.0 | VIRTUAL TESTS';multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
+      const multiBotTitle=document.createElement('div');
+      multiBotTitle.textContent='REAL BOT CONNECTOR';
+      multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
-      const multiBotHidden=document.createElement('div');multiBotHidden.style.cssText='margin-top:4px;';
-      multiBotPanelEl.appendChild(multiBotTitle);multiBotPanelEl.appendChild(multiBotList);multiBotPanelEl.appendChild(multiBotHidden);
-      function renderMultiBotPanel(){
-        const st=CSP_SMC.MultiBotLab.getState();multiBotList.textContent='';multiBotHidden.textContent='';
-        st.bots.forEach(function(b){
-          const wrap=document.createElement('div');wrap.style.cssText='margin:3px 0;border:1px solid #334155;border-radius:5px;overflow:hidden;';
-          const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;gap:4px;padding:5px;background:#1e293b;';
-          const toggle=document.createElement('button');toggle.textContent='TEST '+b.id+'  W '+b.wins+' / L '+b.losses;toggle.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:11px;font-weight:700;padding:2px;';
-          const detail=document.createElement('div');detail.style.cssText='display:none;padding:5px 7px;background:#0f172a;color:#cbd5e1;font-size:10px;';
-          toggle.addEventListener('click',function(){detail.style.display=detail.style.display==='none'?'block':'none';});
-          const hide=document.createElement('button');hide.textContent='×';hide.title='Hide this bot';hide.style.cssText='width:27px;background:#7f1d1d;color:white;border:0;border-radius:4px;font-size:15px;';
-          hide.addEventListener('click',function(){CSP_SMC.MultiBotLab.hide(b.id);renderMultiBotPanel();});
-          detail.textContent='Virtual test '+b.id+' | '+b.lookback+'-tick direction\nW '+b.wins+' | L '+b.losses+' | D '+b.draws+' | Win rate '+(b.wr===null?'--':b.wr+'%')+'\n'+(b.open?'Current virtual: '+b.open:'No open virtual trade');
-          head.appendChild(toggle);head.appendChild(hide);wrap.appendChild(head);wrap.appendChild(detail);multiBotList.appendChild(wrap);
-        });
-        if(st.hiddenBots.length){
-          const label=document.createElement('div');label.textContent='Hidden virtual tests (tap to restore):';label.style.cssText='color:#94a3b8;font-size:10px;margin-bottom:2px;';multiBotHidden.appendChild(label);
-          st.hiddenBots.forEach(function(b){const btn=document.createElement('button');btn.textContent='+ Test '+b.id;btn.style.cssText='margin:2px;padding:4px 7px;background:#14532d;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';btn.addEventListener('click',function(){CSP_SMC.MultiBotLab.restore(b.id);renderMultiBotPanel();});multiBotHidden.appendChild(btn);});
-        }
-        if(st.bots.length<st.max){const add=document.createElement('button');add.textContent='+ Add virtual test';add.style.cssText='margin-top:4px;padding:4px 7px;background:#1e3a8a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;';add.addEventListener('click',function(){CSP_SMC.MultiBotLab.add();renderMultiBotPanel();});multiBotHidden.appendChild(add);}
-      }
-      CSP_SMC.MultiBotLab.setRender(renderMultiBotPanel);renderMultiBotPanel();
+      multiBotList.textContent='এখানে শুধু connector-এ যুক্ত আসল বট দেখানো হবে। কোনো demo/virtual bot তৈরি করা হয় না।';
+      multiBotList.style.cssText='font-size:10px;color:#cbd5e1;';
+      multiBotPanelEl.appendChild(multiBotTitle);
+      multiBotPanelEl.appendChild(multiBotList);
       [timerEl, sigEl, whyEl, tradeEl, dirEl, wrEl, callEl, soundEl, rowT, rowA, rowB, rowC1, rowC3, rowC2, panelEl, reportEl, smcPanelEl, multiBotPanelEl].forEach(function (e) { bodyEl.appendChild(e); });
       box.appendChild(title);
       box.appendChild(bodyEl);
