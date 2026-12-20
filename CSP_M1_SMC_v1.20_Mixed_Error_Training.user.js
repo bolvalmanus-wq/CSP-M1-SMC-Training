@@ -41,6 +41,7 @@
         __version:1,
         register:function (id, meta) {
           id=String(id||'').trim(); if(!id) return false;
+          if(!bots[id] && Object.keys(bots).length>=10) return false;
           const old=bots[id]||{};
           bots[id]=Object.assign(old,{id:id,name:String(meta&&meta.name||id),visible:old.visible!==false,
             signal:old.signal||'—',entry:clean(old.entry,'—'),wins:Number(old.wins)||0,
@@ -6235,7 +6236,7 @@ trades.push({
       virtualButton('JSON \u098f\u0995\u09cd\u09b8\u09aa\u09cb\u09b0\u09cd\u099f',function(){ copyText(virtualExport()); });
       multiBotPanelEl.style.cssText='font-size:11px;color:#e2e8f0;margin-top:5px;padding:5px;background:#101b2c;border:1px solid #2563eb;border-radius:7px;line-height:1.25;max-width:100%;';
       const multiBotTitle=document.createElement('div');
-      multiBotTitle.textContent='CONNECTED REAL BOTS';
+      multiBotTitle.textContent='CONNECTED REAL BOTS (MAX 10)';
       multiBotTitle.style.cssText='font-weight:800;color:#93c5fd;margin-bottom:4px;';
       const multiBotList=document.createElement('div');
       function renderRealBots(rows) {
@@ -6244,7 +6245,7 @@ trades.push({
         const hidden=(rows||[]).filter(function(b){return !b.visible;});
         if(!visible.length){const empty=document.createElement('div');empty.textContent='এখনও কোনো বট connector দিয়ে যুক্ত হয়নি।';multiBotList.appendChild(empty);}
         visible.forEach(function(b){
-          const card=document.createElement('div');card.style.cssText='margin:3px 0;padding:5px;border:1px solid #334155;border-radius:5px;background:#172033;';
+          const card=document.createElement('div');card.style.cssText='display:inline-block;vertical-align:top;resize:both;overflow:auto;min-width:125px;min-height:54px;max-width:100%;margin:3px;padding:5px;border:1px solid #334155;border-radius:5px;background:#172033;';
           const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;gap:4px;';
           const open=document.createElement('button');open.textContent=b.name+'  W '+b.wins+' / L '+b.losses;open.style.cssText='flex:1;text-align:left;background:transparent;color:#f8fafc;border:0;font-size:10px;font-weight:700;padding:2px;';
           const detail=document.createElement('div');detail.style.cssText='display:none;padding:4px;color:#cbd5e1;font-size:10px;white-space:pre-wrap;';
