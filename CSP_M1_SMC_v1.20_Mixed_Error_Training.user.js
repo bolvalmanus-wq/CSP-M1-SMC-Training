@@ -1269,6 +1269,8 @@
         m1SaveLearning();
       } catch(e) { try { console.warn('M1 capture error',e); } catch(_) {} }
     }
+    let m1NextEntryForecast = null;
+    let m1NextEntryDoneCandle = 0;
     let trades = [];
     let lastEntryMin = 0;
     let lastEntryAt = 0;
@@ -4714,6 +4716,34 @@ trades.push({
       return { ok:true, dir:dir, score:score, reason:'Candle-only: seq3/5/10 + candle patterns + live candle' };
     }
 
+    // Forecast the next M1 candle from the current candle's final 10-to-5 seconds.
+    // The forecast is probabilistic; a directional fallback ensures a per-candle attempt.
+    function m1PrepareNextEntryForecast() {
+      if (TF !== 1 || !cur || !isFinite(price)) return;
+      const now = srvNow(), left = (Number(cur.t) + PER - now) / 1000;
+      if (left > 10 || left < 5) return;
+      const targetT = Number(cur.t) + PER;
+      if (m1NextEntryForecast && m1NextEntryForecast.targetT === targetT && m1NextEntryForecast.finalized) return;
+      try {
+        const ci = m1CandleAnalysis() || {}, live = ci.live || {}, pressure = m1PressureAnalysis() || {};
+        const seq3=Number(ci.seq3&&ci.seq3.net)||0, seq5=Number(ci.seq5&&ci.seq5.net)||0, seq10=Number(ci.seq10&&ci.seq10.net)||0;
+        const bulls=Number(ci.patternCounts&&ci.patternCounts.bullish)||0, bears=Number(ci.patternCounts&&ci.patternCounts.bearish)||0;
+        const pBias=pressure.ready&&isFinite(pressure.buyerPct)?clamp((Number(pressure.buyerPct)-50)/50,-1,1):0;
+        const sBias=clamp(seq10/10,-1,1)*0.38+clamp(seq5/5,-1,1)*0.34+clamp(seq3/3,-1,1)*0.18;
+        const patBias=clamp((bulls-bears)/3,-1,1);
+        const liveBias=(Number(live.bodyPct)||0)>=0.06?(Number(live.direction)||0)*Math.min(1,(Number(live.bodyPct)||0)/0.50):0;
+        const score=sBias*0.40+pBias*0.28+patBias*0.17+liveBias*0.15;
+        let dir=score>0.025?'BUY':(score< -0.025?'SELL':'');
+        if(!dir){for(let i=candles.length-1;i>=Math.max(0,candles.length-3)&&!dir;i--){const c=candles[i];if(c.c>c.o)dir='BUY';else if(c.c<c.o)dir='SELL';}}
+        if(!dir)dir=price>=Number(cur.o)?'BUY':'SELL';
+        m1NextEntryForecast={sourceCandleT:Number(cur.t),targetT:targetT,dir:dir,score:score,finalized:left<=5,preparedAt:now,secondsLeft:Math.round(left),reason:'Pre-candle forecast: candle sequence + pattern + live pressure'};
+      } catch(e) {
+        const last=candles.length?candles[candles.length-1]:null;
+        const dir=last&&last.c!==last.o?(last.c>last.o?'BUY':'SELL'):(price>=Number(cur.o)?'BUY':'SELL');
+        m1NextEntryForecast={sourceCandleT:Number(cur.t),targetT:targetT,dir:dir,score:0,finalized:left<=5,preparedAt:now,secondsLeft:Math.round(left),reason:'Fallback candle forecast'};
+      }
+    }
+
     // M1 direction switch. Set M1_CANDLE_ONLY=false to restore the previous SMC indicator path.
     function m1ConfirmEligible(ev, E) {
       if (TF === 1) return false; // legacy M1 signal approval is disconnected.
@@ -4992,27 +5022,26 @@ trades.push({
       price = p;
       priceTime = nowL;
       priceTs = tsMs;
-      // M1 CANDLE-ONLY: use the live candle body (latest price vs this
-      // candle's open). No indicators, historical candle votes or learned rules.
-      // Fresh tick continuity is still required; one open entry per M1 candle.
-      if (TF === 1 && cur && Number.isFinite(Number(cur.o)) &&
-          Number.isFinite(tickFollowPreviousTs) && Number(tsMs) > Number(tickFollowPreviousTs) &&
-          Number(tsMs) - Number(tickFollowPreviousTs) <= 3000 &&
-          Math.abs((Number(tsMs) - nowL) - Number(offsetMs || 0)) <= 3000 &&
-          priceAgeMs() <= 3000 && Number(p) !== Number(cur.o)) {
-        const tickFollowDirection = Number(p) > Number(cur.o) ? 'BUY' : 'SELL';
-        const hasOpenM1Entry = trades.some(function (tr) { return !tr.done && tr.sym === sym; });
-        const candleKey = cur && Number.isFinite(Number(cur.t)) ? Number(cur.t) : null;
-        if (!hasOpenM1Entry && candleKey !== null && lastEntryMin !== candleKey) {
-          const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
-            smcEntryReason:'LIVE_CANDLE_BODY_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
-            setupFingerprint:null,guardTags:['TICK_FOLLOW_ONLY']};
-          try { startTrade(tickFollowEvent); } catch (tickFollowErr) { runtimeLog('error','Tick-follow journal entry failed',tickFollowErr); }
-        }
-      }
+      if (TF === 1) { try { m1PrepareNextEntryForecast(); } catch (_) {} }
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
       buildTick(tsMs, p, false);
+      // Place the prepared forecast entry on the first tick of the new candle (<=1s).
+      if (TF === 1 && cur && m1NextEntryForecast &&
+          Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
+          Number(tsMs) >= Number(cur.t) && Number(tsMs)-Number(cur.t) <= 1000 &&
+          m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
+          !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
+        const f=m1NextEntryForecast;
+        const event={dir:f.dir,score:Math.abs(Number(f.score)||0),tier:1,left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
+          regime:'PRE_CANDLE_FORECAST',trend:'PRE_CANDLE_FORECAST',
+          smcEntryReason:f.reason+' | predicted '+f.dir+' | score '+(Number(f.score)||0).toFixed(3),
+          smcContextBias:'CANDLE_ONLY_PREVIEW',smcTimingDirection:f.dir,setupFingerprint:null,
+          guardTags:['PRE_CANDLE_FORECAST','ENTRY_WITHIN_FIRST_SECOND'],candleIntel1m:m1CandleAnalysis()};
+        m1NextEntryDoneCandle=Number(cur.t);
+        try { startTrade(event); } catch(err) { runtimeLog('error','M1 first-second forecast entry failed',err); }
+        m1NextEntryForecast=null;
+      }
       rt.push({ t: tsMs, p: p });
       if (rt.length > 1200) rt.shift();
       if (TF === 1 && cur) {
