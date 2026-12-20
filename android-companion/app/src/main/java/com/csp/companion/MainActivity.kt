@@ -31,9 +31,22 @@ class MainActivity : Activity() {
         })
         root.addView(Button(this).apply { text = "অ্যাপ তালিকা রিফ্রেশ"; setOnClickListener { loadApps() } })
         val list = ListView(this)
-        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, rows)
+        adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
+            override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.setTextColor(0xFFF8FAFC.toInt())
+                view.textSize = 16f
+                view.setPadding(22, 18, 18, 18)
+                view.setBackgroundColor(0xFF172033.toInt())
+                return view
+            }
+        }
         list.adapter = adapter
-        list.setOnItemClickListener { _, _, position, _ -> showLaunchOptions(apps[position]) }
+        list.divider = android.graphics.drawable.ColorDrawable(0xFF334155.toInt())
+        list.dividerHeight = 1
+        list.setOnItemClickListener { _, _, position, _ ->
+            if (position in apps.indices) showLaunchOptions(apps[position])
+        }
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         setContentView(root)
         loadApps()
