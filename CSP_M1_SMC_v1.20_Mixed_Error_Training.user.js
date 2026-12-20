@@ -6269,10 +6269,21 @@ trades.push({
       const multiBotHead=document.createElement('div');
       multiBotHead.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:5px;';
       const appPickerBtn=document.createElement('button');
-      appPickerBtn.textContent='+ Connector';
+      appPickerBtn.textContent='+ Add Bot';
       appPickerBtn.style.cssText='background:#2563eb;color:#fff;border:0;border-radius:5px;padding:4px 8px;font-size:10px;font-weight:700;';
       appPickerBtn.addEventListener('click',function(){
-        alert('নতুন বট যুক্ত করতে BOT_CONNECTOR_TEMPLATE.md নির্দেশিকা অনুসরণ করুন। একই বটের নতুন ভার্সনে একই Bot ID রেখে META.version বদলান। একই সঙ্গে একাধিক ভার্সন তুলনা করতে চাইলে প্রতিটির জন্য আলাদা Bot ID দিন। প্রতিটি স্ক্রিপ্টকে নিজের signal/decision/analysis/W-L ফল bridge.publish() করতে হবে। শুধু নাম/ভার্সন যোগ করলে বাস্তব সিগন্যাল তৈরি হবে না।');
+        const name=window.prompt('বটের নাম লিখুন (যেমন CSP M1 SMC Integrated):');
+        if(!name||!name.trim())return;
+        const version=window.prompt('বটের ভার্সন লিখুন (যেমন 1.27.0):');
+        if(!version||!version.trim())return;
+        const suggested=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-v'+version.trim().replace(/[^a-z0-9]+/gi,'');
+        const id=window.prompt('এই বটের আলাদা ID দিন। একই বটের নতুন ভার্সনে পুরোনো ID রাখুন।',suggested);
+        if(!id||!id.trim())return;
+        const bridge=W.__CSPBotBridge;
+        if(!bridge||!bridge.register){alert('Dashboard bridge পাওয়া যায়নি। মূল CSP userscript চালু করে পেজ reload করুন।');return;}
+        const ok=bridge.register(id.trim(),{name:name.trim(),version:version.trim()});
+        if(!ok){alert('বট যোগ করা যায়নি। ID খালি বা ২০টি বটের সীমা পূর্ণ হয়েছে।');return;}
+        alert('পরিচয় যোগ হয়েছে। এখন এই বটের আসল userscript-এ connector adapter বসিয়ে signal/analysis publish করতে হবে। শুধু পরিচয় যোগ করলে লাইভ BUY/SELL আসবে না।');
       });
       multiBotHead.appendChild(multiBotTitle);
       multiBotHead.appendChild(appPickerBtn);
