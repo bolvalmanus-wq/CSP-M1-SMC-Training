@@ -4951,8 +4951,9 @@ function __CSPV13VirtualEngine(options) {
       // No candle, indicator, strategy, learner, reverse lab or loss lab is consulted.
       if (TF === 1 && Number.isFinite(tickFollowPreviousPrice) &&
           Number.isFinite(tickFollowPreviousTs) && Number(tsMs) > Number(tickFollowPreviousTs) &&
-          Number(tsMs) - Number(tickFollowPreviousTs) <= 15000 &&
-          nowL - priceTime <= 3000 && Number(p) !== Number(tickFollowPreviousPrice)) {
+          Number(tsMs) - Number(tickFollowPreviousTs) <= 3000 &&
+          Math.abs((Number(tsMs) - nowL) - Number(offsetMs || 0)) <= 3000 &&
+          priceAgeMs() <= 3000 && Number(p) !== Number(tickFollowPreviousPrice)) {
         const tickFollowDirection = Number(p) > Number(tickFollowPreviousPrice) ? 'BUY' : 'SELL';
         const tickFollowEvent = {dir:tickFollowDirection,score:0,tier:0,left:0,regime:'TICK_FOLLOW',trend:'TICK_FOLLOW',
           smcEntryReason:'LIVE_TICK_COMPARE_ONLY',smcContextBias:'NONE',smcTimingDirection:tickFollowDirection,
