@@ -4342,7 +4342,7 @@ function __CSPV13VirtualEngine(options) {
           const candle = c
             ? ('O ' + c.o + ' H ' + c.h + ' L ' + c.l + ' C ' + c.c)
             : ('Price ' + (Number.isFinite(Number(f.price)) ? f.price : '—') + ' | ' + String(f.candlesAvailable || 0) + ' candles');
-          const key = [signal, analysis, candle, lastAnalysisAt || 0].join('|');
+          const key = [signal, analysis, candle, f.timestamp || (st.lastTick && st.lastTick.t) || 0].join('|');
           if (key === lastPublishedKey && Date.now() - (publishOwnState.lastAt || 0) < 4000) return;
           lastPublishedKey = key;
           publishOwnState.lastAt = Date.now();
