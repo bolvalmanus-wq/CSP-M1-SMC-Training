@@ -1275,7 +1275,7 @@
     // Persist the last traded candle so a page refresh does not reset the cycle.
     let m1LastEntryCandle = Number(sGet('sig1m17_last_entry_candle')) || 0;
     // Observe two complete live M1 candles after startup before enabling entries.
-    let m1WarmupObserved = Math.max(0, Math.min(2, Number(sGet('sig1m18_warmup_observed')) || 0));
+    let m1WarmupObserved = 0; // Require two fresh, fully observed M1 candles on each script start.
     let m1WarmupLastSeenCandle = 0;
     let trades = [];
     let lastEntryMin = 0;
@@ -4772,7 +4772,11 @@ trades.push({
       const volRatio=atrBase>0?atrShort/atrBase:1;
       const volatilityOK=volRatio>=.72&&volRatio<=2.25&&Number(ci.atr10)>=atr*.45;
       const chop=ss.filter(x=>x.bp<=.28).length>=3 || Number(ci.seq5&&ci.seq5.flips)>=3;
-      if(chop||!volatilityOK) return {ok:false,reason:chop?'Sideways/choppy candle sequence':'Volatility too low or unstable',evidence:{volRatio:volRatio,chop:chop}};
+      // Also block genuinely small-range candles, even when their bodies are proportionally large.
+      const avgRecentRange=ss.reduce((v,x)=>v+x.r,0)/Math.max(1,ss.length);
+      const smallRangeCount=ss.filter(x=>x.r<atr*.48).length;
+      const lowRange=smallRangeCount>=3 || avgRecentRange<atr*.62;
+      if(chop||!volatilityOK||lowRange) return {ok:false,reason:chop?'Sideways/choppy candle sequence':(lowRange?'Small-range candles: weak market movement':'Volatility too low or unstable'),evidence:{volRatio:volRatio,chop:chop,lowRange:lowRange,avgRecentRange:avgRecentRange,smallRangeCount:smallRangeCount,atr:atr}};
       let smc=0;
       if(structureUp)smc+=1; if(structureDn)smc-=1;
       if(sweepLow)smc+=1.25; if(sweepHigh)smc-=1.25;
@@ -6070,6 +6074,20 @@ trades.push({
       return '\u09b2\u09cb\u0995\u09be\u09b2 \u09b6\u09c7\u0996\u09be \u099a\u09be\u09b2\u09c1 | \u09ac\u09be\u0987\u09b0\u09c7\u09b0 API \u09ac\u09a8\u09cd\u09a7 | Prompt Copy / Advice Paste \u0990\u099a\u09cd\u099b\u09bf\u0995';
     }
 
+    function m1RuntimeStatusText() {
+      if (TF !== 1) return watch.reason || 'Waiting';
+      if (!activeSym) return 'M1: market selection / price stream অপেক্ষায়';
+      const age = priceAgeMs();
+      if (!priceTime || age > 10000) return 'M1: live tick data অপেক্ষায়' + (isFinite(age) ? ' | last tick ' + Math.round(age/1000) + 's ago' : '');
+      const completed = Array.isArray(candles) ? candles.length : 0;
+      if (completed < 10) return 'M1: candle history সংগ্রহ চলছে ' + completed + '/10 completed candles';
+      if (m1WarmupObserved < 2) return 'M1: প্রথম দুইটি সম্পূর্ণ candle পর্যবেক্ষণ ' + m1WarmupObserved + '/2';
+      const st = safeSMCState() || {}, f = st.features || {}, d = st.decision || {};
+      const smcAge = st.lastTick && Number.isFinite(Number(st.lastTick.timestamp)) ? Math.max(0, Date.now() - priceTime) : Infinity;
+      if (!st.lastTick || smcAge > 10000) return 'M1 candles ready; SMC tick analysis অপেক্ষায়';
+      return 'M1 বিশ্লেষণ চলছে | ' + (f.regime || 'REGIME WARMING') + ' | SMC ' + (Number.isFinite(Number(d.score)) ? Number(d.score).toFixed(2) : '0.00') + '/' + (Number.isFinite(Number((st.config||{}).scoreThreshold)) ? Number(st.config.scoreThreshold).toFixed(2) : '0.10') + ' | ' + (d.direction || 'দিক পরিষ্কার নয়') + ' | tick age ' + Math.round(age/1000) + 's';
+    }
+
     function buildInfo() {
       const L = [];
       const MD = MODES[modeIdx];
@@ -6078,7 +6096,7 @@ trades.push({
       const E = eff();
       L.push('\u09ac\u09be\u099c\u09be\u09b0: ' + sym + ' (' + (type === 'live' ? 'LIVE' : 'OTC') + ') - ' + (watch.regime ? REG[watch.regime] : '...') + ' | Mode ' + MD.name + ' | \u0995\u09cd\u09af\u09be\u09a8\u09cd\u09a1\u09c7\u09b2 ' + TF + ' \u09ae\u09bf\u09a8\u09bf\u099f');
       L.push(type === 'live' ? '\u09b8\u09c7\u09b6\u09a8: ' + sessionText() : 'OTC \u09ac\u09be\u099c\u09be\u09b0: \u09e8\u09ea \u0998\u09a3\u09cd\u099f\u09be \u099a\u09be\u09b2\u09c1');
-      L.push('\u098f\u0996\u09a8: ' + (watch.ready ? (watch.dir || 'no lean') + ' ' + Math.abs(watch.score || 0).toFixed(1) + '/' + watch.need.toFixed(1) + ' - ' + watch.why : watch.reason));
+      L.push('\u098f\u0996\u09a8: ' + (TF === 1 ? m1RuntimeStatusText() : (watch.ready ? (watch.dir || 'no lean') + ' ' + Math.abs(watch.score || 0).toFixed(1) + '/' + watch.need.toFixed(1) + ' - ' + watch.why : watch.reason)));
       if (TF === 1) L.push('SMC Debug: ' + __CSPV14DebugLine(safeSMCState(), Date.now()));
       if (TF === 1) L.push('Legacy score (\u09aa\u09c1\u09b0\u09cb\u09a8\u09cb \u09b8\u09cd\u0995\u09cd\u09af\u09be\u09a8\u09be\u09b0; M1 SMC gate \u09a8\u09df): ' + Math.abs(watch.score || 0).toFixed(2) + '/' + Number(watch.need || 0).toFixed(2));
       if (watch.ready) L.push('\u09b8\u09cd\u09a5\u09bf\u09b0\u09a4\u09be: ' + (watch.stable || 0) + 's / ' + Math.round(E.stableSec * TF) + 's, \u0989\u09b2\u09cd\u099f\u09c7\u099b\u09c7 ' + (watch.flips || 0) + 'x | \u099d\u09be\u0981\u0995\u09c1\u09a8\u09bf rev ' + (watch.revRate || 0).toFixed(2) + '/' + E.chopRev.toFixed(2) + ' | swing ' + (watch.swing15 || 0).toFixed(1) + '/' + E.chopSwing.toFixed(1));
