@@ -4743,7 +4743,7 @@ trades.push({
     function m1StrongTrendEntryDecision(tsMs, tickPrice) {
       if (TF !== 1 || !cur || !isFinite(tickPrice)) return {ok:false,reason:'M1 live candle unavailable'};
       const elapsed = Number(tsMs) - Number(cur.t);
-      if (!isFinite(elapsed) || elapsed < 2500 || elapsed > 3500)
+      if (!isFinite(elapsed) || elapsed < 2500 || elapsed > 3000)
         return {ok:false,reason:'Waiting for the first 3-second sample'};
       const prior = Array.isArray(candles) ? candles.slice(-2) : [];
       if (prior.length < 2) return {ok:false,reason:'Two completed M1 candles are not available'};
@@ -5122,7 +5122,7 @@ trades.push({
       // completed candles and live tick flow all agree on a strong direction.
       if (TF === 1 && cur && m1NextEntryForecast &&
           Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
-          Number(tsMs) >= Number(cur.t)+2500 && Number(tsMs) <= Number(cur.t)+3500 &&
+          Number(tsMs) >= Number(cur.t)+2500 && Number(tsMs) <= Number(cur.t)+3000 &&
           m1WarmupObserved >= 2 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
           (m1LastEntryCandle <= 0 || Number(cur.t) - m1LastEntryCandle >= 2 * PER) &&
