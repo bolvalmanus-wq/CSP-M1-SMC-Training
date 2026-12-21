@@ -4636,14 +4636,8 @@ function __CSPV13VirtualEngine(options) {
     }
 
     function startTrade(ev) {
-      // M1: allow an entry only if at least one complete candle has been
-      // observed since the previous entry candle (entry, skip, entry, skip).
-      if (TF === 1 && m1LastEntryCandle > 0 &&
-          Number(cur && cur.t) - m1LastEntryCandle < 2 * PER) {
-        runtimeLog('info', 'M1 alternate-candle gate: observation candle skipped',
-          { currentCandle: Number(cur && cur.t), lastEntryCandle: m1LastEntryCandle });
-        return;
-      }
+      // M1: one entry maximum per candle; no mandatory alternate-candle skip.
+      if (TF === 1 && cur && Number(lastEntryMin) === Number(cur.t)) return;
       const signalDir=ev.dir;
       const sym = activeSym;
       // M1 live tick-follow entries are journalled directly; virtual state never gates them.
@@ -4743,7 +4737,7 @@ trades.push({
     function m1StrongTrendEntryDecision(tsMs, tickPrice, forecast) {
       if (TF !== 1 || !cur || !isFinite(tickPrice)) return {ok:false,reason:'M1 live candle unavailable'};
       const elapsed=Number(tsMs)-Number(cur.t);
-      if (!isFinite(elapsed)||elapsed<700||elapsed>3000) return {ok:false,reason:'Waiting for fresh opening impulse'};
+      if (!isFinite(elapsed)||elapsed<700||elapsed>=PER) return {ok:false,reason:'Waiting for live candle movement'};
       const hist=(Array.isArray(candles)?candles:[]).slice(-12);
       if(hist.length<10) return {ok:false,reason:'Need 10 completed candles for structure'};
       const ci=m1CandleAnalysis()||{}, atr=Number(ci.atr10||ci.atr14||0);
@@ -4790,10 +4784,11 @@ trades.push({
       const bias=smc*.28+momentum*.20+candleTrend*.20+disp*.12+preBias*.20;
       const dir=sign(bias);
       if(!dir||Math.abs(bias)<.38) return {ok:false,reason:'SMC/pre-candle evidence not aligned strongly enough',evidence:{smc:smc,momentum:momentum,candleTrend:candleTrend,displacement:disp,preBias:preBias,bias:bias}};
-      if(forecastDir&&forecastDir!==dir&&Math.abs(fScore)>=.18) return {ok:false,reason:'Pre-candle forecast conflicts with live setup'};
-      const sample=(Array.isArray(rt)?rt:[]).filter(q=>q&&isFinite(q.t)&&isFinite(q.p)&&q.t>=Number(cur.t)&&q.t<=Number(tsMs));
+      if(forecastDir&&forecastDir!==dir&&Math.abs(fScore)>=.18&&Math.abs(bias)<.58) return {ok:false,reason:'Pre-candle forecast conflicts with live setup'};
+      // Evaluate the most recent rolling 3-second tick window in the active candle.
+      const sample=(Array.isArray(rt)?rt:[]).filter(q=>q&&isFinite(q.t)&&isFinite(q.p)&&q.t>=Number(tsMs)-3000&&q.t<=Number(tsMs));
       if(!sample.length||sample[sample.length-1].t!==Number(tsMs)) sample.push({t:Number(tsMs),p:Number(tickPrice)});
-      if(sample.length<3||sample[sample.length-1].t-sample[0].t<500) return {ok:false,reason:'Opening tick sample insufficient'};
+      if(sample.length<3||sample[sample.length-1].t-sample[0].t<500) return {ok:false,reason:'Recent tick sample insufficient'};
       let up=0,down=0; for(let i=1;i<sample.length;i++){if(sample[i].p>sample[i-1].p)up++;else if(sample[i].p<sample[i-1].p)down++;}
       const moves=up+down,flow=moves?(up-down)/moves:0,net=(sample[sample.length-1].p-sample[0].p)*dir;
       if(flow*dir<.48||net<atr*.006||displacement===-dir) return {ok:false,reason:'No early displacement/impulse in forecast direction'};
@@ -5121,29 +5116,26 @@ trades.push({
           }
         }
       }
-      // Evaluate the opening 0.7-3s impulse against the pre-candle multi-factor SMC bias.
-      if (TF === 1 && cur && m1NextEntryForecast &&
-          Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
-          Number(tsMs) >= Number(cur.t)+700 && Number(tsMs) <= Number(cur.t)+3000 &&
+      // Evaluate every active M1 candle. Strong aligned trend + recent 3-second
+      // tick impulse can enter at any point in that candle; weak/choppy candles wait.
+      if (TF === 1 && cur &&
+          (!m1NextEntryForecast || Number(cur.t) === Number(m1NextEntryForecast.targetT)) &&
+          Number(tsMs) >= Number(cur.t)+700 && Number(tsMs) < Number(cur.t)+PER &&
           m1WarmupObserved >= 2 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
-          (m1LastEntryCandle <= 0 || Number(cur.t) - m1LastEntryCandle >= 2 * PER) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
         const decision=m1StrongTrendEntryDecision(tsMs,p,m1NextEntryForecast);
-        m1NextEntryDoneCandle=Number(cur.t);
         if (decision.ok) {
           const event={dir:decision.dir,score:decision.score,tier:1,
             left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
-            regime:'M1_STRONG_TREND_FIRST_3S',trend:'M1_STRONG_TREND_FIRST_3S',
-            smcEntryReason:decision.reason+' | '+decision.dir+' | '+(m1NextEntryForecast.reason||''),
-            smcContextBias:'TWO_CANDLE_TREND_AND_3S_FLOW',smcTimingDirection:decision.dir,
-            setupFingerprint:null,guardTags:['TWO_COMPLETED_CANDLES_CONFIRMED','FIRST_THREE_SECONDS_CONFIRMED'],
+            regime:'M1_STRONG_TREND_LIVE_CANDLE',trend:'M1_STRONG_TREND_LIVE_CANDLE',
+            smcEntryReason:decision.reason+' | '+decision.dir+' | '+(m1NextEntryForecast&&m1NextEntryForecast.reason||'live trend confirmation'),
+            smcContextBias:'TWO_PREVIOUS_CANDLES_AND_ROLLING_3S_FLOW',smcTimingDirection:decision.dir,
+            setupFingerprint:null,guardTags:['TWO_COMPLETED_CANDLES_CONFIRMED','ROLLING_THREE_SECOND_FLOW_CONFIRMED'],
             m1EntryDecision:decision.evidence,candleIntel1m:m1CandleAnalysis()};
-          try { startTrade(event); } catch(err) { runtimeLog('error','M1 strong-trend entry failed',err); }
-        } else {
-          runtimeLog('info','M1 entry skipped: no strong trend',decision.reason,{candle:Number(cur.t)});
+          try { startTrade(event); if (Number(lastEntryMin)===Number(cur.t)) m1NextEntryDoneCandle=Number(cur.t); }
+          catch(err) { runtimeLog('error','M1 strong-trend entry failed',err); }
         }
-        m1NextEntryForecast=null;
       }
       rt.push({ t: tsMs, p: p });
       if (rt.length > 1200) rt.shift();
