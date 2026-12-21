@@ -1271,6 +1271,9 @@
     }
     let m1NextEntryForecast = null;
     let m1NextEntryDoneCandle = 0;
+    // Alternate M1 entry cadence: trade one candle, observe the next one.
+    // Persist the last traded candle so a page refresh does not reset the cycle.
+    let m1LastEntryCandle = Number(sGet('sig1m17_last_entry_candle')) || 0;
     let trades = [];
     let lastEntryMin = 0;
     let lastEntryAt = 0;
@@ -4630,6 +4633,14 @@ function __CSPV13VirtualEngine(options) {
     }
 
     function startTrade(ev) {
+      // M1: allow an entry only if at least one complete candle has been
+      // observed since the previous entry candle (entry, skip, entry, skip).
+      if (TF === 1 && m1LastEntryCandle > 0 &&
+          Number(cur && cur.t) - m1LastEntryCandle < 2 * PER) {
+        runtimeLog('info', 'M1 alternate-candle gate: observation candle skipped',
+          { currentCandle: Number(cur && cur.t), lastEntryCandle: m1LastEntryCandle });
+        return;
+      }
       const signalDir=ev.dir;
       const sym = activeSym;
       // M1 live tick-follow entries are journalled directly; virtual state never gates them.
@@ -4688,6 +4699,10 @@ trades.push({
         ctx: { trend: ev.trend, reg: ev.regime, rsi: ev.rsiV, sq: ev.squeeze, dext: ev.dext, rv: ev.revRate }
       });
       lastEntryMin = cur.t;
+      if (TF === 1) {
+        m1LastEntryCandle = Number(cur.t) || 0;
+        sSet('sig1m17_last_entry_candle', m1LastEntryCandle);
+      }
       lastEntryAt = Date.now();
       alertEnter(ev.dir, ev.tier, ev.left, rb);
       // Live order execution is opt-in via the Auto-Click panel. M1 always
@@ -5034,6 +5049,7 @@ trades.push({
           Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
           Number(tsMs) >= Number(cur.t) && Number(tsMs)-Number(cur.t) <= 2000 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
+          (m1LastEntryCandle <= 0 || Number(cur.t) - m1LastEntryCandle >= 2 * PER) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
         const f=m1NextEntryForecast;
         const firstCandleDirection = Number(cur.c) > Number(cur.o) ? 'BUY'
