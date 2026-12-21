@@ -1277,6 +1277,7 @@
     // Observe two complete live M1 candles after startup before enabling entries.
     let m1WarmupObserved = 0; // Require two fresh, fully observed M1 candles on each script start.
     let m1WarmupLastSeenCandle = 0;
+    let m1LiveDecisionStatus = 'M1: live candle data অপেক্ষায়';
     let trades = [];
     let lastEntryMin = 0;
     let lastEntryAt = 0;
@@ -5125,6 +5126,9 @@ trades.push({
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
         const decision=m1StrongTrendEntryDecision(tsMs,p,m1NextEntryForecast);
+        m1LiveDecisionStatus = decision.ok
+          ? 'M1: ' + decision.dir + ' শক্তিশালী trend নিশ্চিত | entry প্রক্রিয়া'
+          : 'M1: অপেক্ষা | ' + decision.reason;
         if (decision.ok) {
           const event={dir:decision.dir,score:decision.score,tier:1,
             left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
@@ -5140,6 +5144,14 @@ trades.push({
       rt.push({ t: tsMs, p: p });
       if (rt.length > 1200) rt.shift();
       if (TF === 1 && cur) {
+        const elapsedNow = Number(tsMs) - Number(cur.t);
+        if (m1WarmupObserved < 2) m1LiveDecisionStatus = 'M1: প্রথম দুইটি সম্পূর্ণ candle পর্যবেক্ষণ ' + m1WarmupObserved + '/2';
+        else if (!Array.isArray(candles) || candles.length < 10) m1LiveDecisionStatus = 'M1: structure history সংগ্রহ ' + (Array.isArray(candles) ? candles.length : 0) + '/10';
+        else if (trades.some(function(tr){return !tr.done&&tr.sym===sym;})) m1LiveDecisionStatus = 'M1: চলমান trade শেষ হওয়ার অপেক্ষা';
+        else if (lastEntryMin === Number(cur.t)) m1LiveDecisionStatus = 'M1: এই candle-এ entry নেওয়া হয়েছে';
+        else if (priceAgeMs() > 3000) m1LiveDecisionStatus = 'M1: fresh tick data অপেক্ষায়';
+        else if (elapsedNow < 700) m1LiveDecisionStatus = 'M1: live movement sample সংগ্রহ চলছে';
+        else m1LiveDecisionStatus = 'M1: শক্তিশালী trend যাচাই চলছে';
         if (m1First40Candle !== cur.t) { m1First40Candle = cur.t; m1First40Ticks = []; }
         if (tsMs >= cur.t && tsMs <= cur.t + 40000) {
           m1First40Ticks.push({ t: tsMs, p: p });
@@ -6966,7 +6978,7 @@ trades.push({
       sigEl.style.background = bg;
       sigEl.style.color = fg;
       sigEl.style.opacity = (tr && Date.now() - flash < 700 && Math.floor(Date.now() / 150) % 2) ? '0.5' : '1';
-      whyEl.textContent = why;
+      whyEl.textContent = TF === 1 ? m1LiveDecisionStatus : why;
       if (banner) {
         tradeEl.style.display = '';
         tradeEl.style.background = bannerBg;
