@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CSP M1 Live Tick Follow + Real Bot Panels
 // @namespace local.signal.scanner.v18
-// @version      1.37.0
+// @version      1.38.0
 // @description M1 live tick-follow journal with opt-in correctly directed order click and up to 20 connected real-bot panels
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -4656,6 +4656,7 @@ function __CSPV13VirtualEngine(options) {
         entryReason: ev.smcEntryReason || ev.why || reasonBn(ev) || 'M1 tick-flow decision approved', setupFingerprint: ev.setupFingerprint || null,
         entry: price, exit: price, diff: 0, dec: decOf(sym), left0: Math.round(ev.left), lb: leftBucket(ev.left / TF),
         reg: ev.regime, dext: r3(ev.dext || 0), rv: r3(ev.revRate || 0), sw: r3(ev.swing15 || 0), pb: r3(ev.pb || 0),
+        m1EntryDecision: ev.m1EntryDecision || null,
         ok: 0, tot: 0, mfe: 0, mae: 0, res: '', why: [], approx: false
       };
       if (TF === 1) {
@@ -4732,6 +4733,63 @@ trades.push({
       if (Math.abs(score) < 0.24) return { ok:false, reason:'Candles mixed / no clear direction', score:score };
       const dir = score > 0 ? 'BUY' : 'SELL';
       return { ok:true, dir:dir, score:score, reason:'Candle-only: seq3/5/10 + candle patterns + live candle' };
+    }
+
+    // M1 entry decision: require a real two-candle trend plus confirmation from the
+    // first three seconds of live ticks. Small/weak candles and choppy flow are rejected.
+    function m1StrongTrendEntryDecision(tsMs, tickPrice) {
+      if (TF !== 1 || !cur || !isFinite(tickPrice)) return {ok:false,reason:'M1 live candle unavailable'};
+      const elapsed = Number(tsMs) - Number(cur.t);
+      if (!isFinite(elapsed) || elapsed < 2500 || elapsed > 3500)
+        return {ok:false,reason:'Waiting for the first 3-second sample'};
+      const prior = Array.isArray(candles) ? candles.slice(-2) : [];
+      if (prior.length < 2) return {ok:false,reason:'Two completed M1 candles are not available'};
+      const a=prior[0], b=prior[1];
+      const ci=m1CandleAnalysis() || {};
+      const atr=Number(ci.atr10 || ci.atr14 || ci.rangeAvg10 || 0);
+      if (!(atr>0)) return {ok:false,reason:'ATR/range baseline unavailable'};
+      function candleStats(c) {
+        const range=Math.max(0,Number(c.h)-Number(c.l));
+        const body=Math.abs(Number(c.c)-Number(c.o));
+        return {range:range,bodyPct:range>0?body/range:0,dir:Number(c.c)>Number(c.o)?1:(Number(c.c)<Number(c.o)?-1:0)};
+      }
+      const sa=candleStats(a), sb=candleStats(b);
+      // A pair of small-bodied or narrow candles is consolidation, not an entry setup.
+      if (sa.range < atr*0.30 || sb.range < atr*0.30 ||
+          sa.bodyPct < 0.35 || sb.bodyPct < 0.35)
+        return {ok:false,reason:'Small candles / weak bodies: no entry'};
+      const bullish = sa.dir===1 && sb.dir===1 && Number(b.c)>Number(a.c) && Number(b.h)>=Number(a.h);
+      const bearish = sa.dir===-1 && sb.dir===-1 && Number(b.c)<Number(a.c) && Number(b.l)<=Number(a.l);
+      if (!bullish && !bearish)
+        return {ok:false,reason:'Previous two candles do not confirm a clear trend'};
+      const trendDir=bullish?1:-1;
+      const sampleEnd=Number(cur.t)+3000;
+      const sample=(Array.isArray(rt)?rt:[]).filter(function(q){
+        return q && isFinite(q.t) && isFinite(q.p) && q.t>=Number(cur.t) && q.t<=sampleEnd;
+      });
+      if (Number(tsMs)<=sampleEnd) sample.push({t:Number(tsMs),p:Number(tickPrice)});
+      sample.sort(function(x,y){return x.t-y.t;});
+      if (sample.length<3 || sample[sample.length-1].t-sample[0].t<1200)
+        return {ok:false,reason:'First-3-second tick sample is insufficient'};
+      let up=0,down=0;
+      for(let i=1;i<sample.length;i++){
+        if(sample[i].p>sample[i-1].p) up++;
+        else if(sample[i].p<sample[i-1].p) down++;
+      }
+      const moves=up+down, net=sample[sample.length-1].p-sample[0].p;
+      const flowBias=moves?(up-down)/moves:0;
+      const alignedNet=net*trendDir;
+      if (flowBias*trendDir < 0.55 || alignedNet < atr*0.01)
+        return {ok:false,reason:'First-3-second price flow does not confirm the trend'};
+      const currentFromOpen=(Number(tickPrice)-Number(cur.o))*trendDir;
+      if (!(currentFromOpen>0))
+        return {ok:false,reason:'New candle has not moved in the trend direction'};
+      const score=Math.min(1,0.55*Math.abs(flowBias)+0.25*Math.min(1,alignedNet/(atr*0.08))+0.20*Math.min(1,(sa.bodyPct+sb.bodyPct)));
+      return {
+        ok:true,dir:trendDir>0?'BUY':'SELL',score:score,
+        reason:'Two completed candles + strong bodies + first-3-second tick confirmation',
+        evidence:{previousCandles:[{direction:sa.dir,range:sa.range,bodyPct:sa.bodyPct},{direction:sb.dir,range:sb.range,bodyPct:sb.bodyPct}],atr:atr,tickCount:sample.length,upTicks:up,downTicks:down,flowBias:flowBias,netMove:net,elapsedMs:elapsed}
+      };
     }
 
     // Forecast the next M1 candle from the current candle's final 10-to-5 seconds.
@@ -5044,26 +5102,28 @@ trades.push({
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
       buildTick(tsMs, p, false);
-      // Read the new candle's initial direction for up to 2 seconds, then enter.
+      // Evaluate the first three seconds, then enter only if the two prior
+      // completed candles and live tick flow all agree on a strong direction.
       if (TF === 1 && cur && m1NextEntryForecast &&
           Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
-          Number(tsMs) >= Number(cur.t) && Number(tsMs)-Number(cur.t) <= 2000 &&
+          Number(tsMs) >= Number(cur.t)+2500 && Number(tsMs) <= Number(cur.t)+3500 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
           (m1LastEntryCandle <= 0 || Number(cur.t) - m1LastEntryCandle >= 2 * PER) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
-        const f=m1NextEntryForecast;
-        const firstCandleDirection = Number(cur.c) > Number(cur.o) ? 'BUY'
-          : (Number(cur.c) < Number(cur.o) ? 'SELL' : f.dir);
-        const event={dir:firstCandleDirection,score:Math.abs(Number(f.score)||0),tier:1,
-          left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
-          regime:'NEW_CANDLE_FIRST_2S',trend:'NEW_CANDLE_FIRST_2S',
-          smcEntryReason:'New candle initial direction '+firstCandleDirection+
-            ' | pre-candle forecast '+f.dir+' | '+f.reason,
-          smcContextBias:'NEW_CANDLE_INITIAL_DIRECTION',smcTimingDirection:firstCandleDirection,
-          setupFingerprint:null,guardTags:['PRE_CANDLE_FORECAST','ENTRY_WITHIN_FIRST_TWO_SECONDS'],
-          candleIntel1m:m1CandleAnalysis()};
+        const decision=m1StrongTrendEntryDecision(tsMs,p);
         m1NextEntryDoneCandle=Number(cur.t);
-        try { startTrade(event); } catch(err) { runtimeLog('error','M1 first-two-second entry failed',err); }
+        if (decision.ok) {
+          const event={dir:decision.dir,score:decision.score,tier:1,
+            left:Math.max(0,60-(Number(tsMs)-Number(cur.t))/1000),
+            regime:'M1_STRONG_TREND_FIRST_3S',trend:'M1_STRONG_TREND_FIRST_3S',
+            smcEntryReason:decision.reason+' | '+decision.dir+' | '+(m1NextEntryForecast.reason||''),
+            smcContextBias:'TWO_CANDLE_TREND_AND_3S_FLOW',smcTimingDirection:decision.dir,
+            setupFingerprint:null,guardTags:['TWO_COMPLETED_CANDLES_CONFIRMED','FIRST_THREE_SECONDS_CONFIRMED'],
+            m1EntryDecision:decision.evidence,candleIntel1m:m1CandleAnalysis()};
+          try { startTrade(event); } catch(err) { runtimeLog('error','M1 strong-trend entry failed',err); }
+        } else {
+          runtimeLog('info','M1 entry skipped: no strong trend',decision.reason,{candle:Number(cur.t)});
+        }
         m1NextEntryForecast=null;
       }
       rt.push({ t: tsMs, p: p });
