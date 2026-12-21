@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CSP M1 Live Tick Follow + Real Bot Panels
 // @namespace local.signal.scanner.v18
-// @version      1.36.0
+// @version      1.37.0
 // @description M1 live tick-follow journal with opt-in correctly directed order click and up to 20 connected real-bot panels
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -6693,28 +6693,78 @@ trades.push({
     }
 
 
-    // v1.36: observational analytics only; does not affect entry decisions.
+    // v1.37: observational W/L streak and run-transition analysis; never changes entries.
     function renderSequenceHourlyAnalytics(row) {
       const completed=logs.filter(function(e){return e&&e.tf===1&&(e.res==='WIN'||e.res==='LOSS'||e.res==='DRAW')&&Number.isFinite(Number(e.ts));}).slice().sort(function(a,b){return a.ts-b.ts;});
-      const decisive=completed.filter(function(e){return e.res==='WIN'||e.res==='LOSS';}).slice(-60);
-      const seq=decisive.map(function(e){return e.res==='WIN'?'W':'L';});
-      row('M1 SEQUENCE + HOURLY PATTERN ANALYSIS | completed '+completed.length+' | last 60 decisive '+decisive.length,'padding:8px 4px;border-top:2px solid #0ea5e9;font-weight:800;color:#7dd3fc;');
-      row('শুধু পর্যবেক্ষণ: রিপোর্ট এন্ট্রি নিয়ম বা BUY/SELL পরিবর্তন করে না। DRAW streak গণনায় বাদ।','font-size:10px;color:#94a3b8;');
+      const decisive=completed.filter(function(e){return e.res==='WIN'||e.res==='LOSS';});
+      const recent=decisive.slice(-120);
+      const seq=recent.map(function(e){return e.res==='WIN'?'W':'L';});
+      row('M1 STREAK / RUN PATTERN ANALYSIS | completed '+completed.length+' | decisive '+decisive.length+' | last '+seq.length,'padding:8px 4px;border-top:2px solid #0ea5e9;font-weight:800;color:#7dd3fc;');
+      row('শুধু পর্যবেক্ষণ: এই বিশ্লেষণ BUY/SELL বা অটো-ক্লিকের নিয়ম বদলায় না। DRAW streak-এর বাইরে রাখা হয়েছে।','font-size:10px;color:#94a3b8;');
       if(!seq.length){row('এখনো সম্পূর্ণ M1 ট্রেড নেই।','font-size:11px;color:#94a3b8;');return;}
-      row('শেষ '+seq.length+' ফলাফল: '+seq.join(' → '),'font-size:11px;color:#e2e8f0;word-break:break-word;');
-      [1,2,3].forEach(function(k){
-        const map={};
-        for(let i=k;i<seq.length;i++){const key=seq.slice(i-k,i).join('');if(!map[key])map[key]={w:0,l:0,n:0};map[key].n++;if(seq[i]==='W')map[key].w++;else map[key].l++;}
-        row('আগের '+k+' ট্রেডের ফলাফলের পর পরবর্তী ফল:','font-size:11px;font-weight:700;color:#fbbf24;margin-top:5px;');
-        const keys=Object.keys(map).sort();
-        if(!keys.length)row('নমুনা এখনো নেই।','font-size:10px;color:#94a3b8;');
-        keys.forEach(function(key){const x=map[key];row(key.split('').join(' → ')+' → পরের ফল W '+x.w+' / L '+x.l+' | N='+x.n+' | Win '+Math.round(x.w/x.n*100)+'%','font-size:11px;color:'+(x.w>=x.l?'#86efac':'#fca5a5')+';');});
-      });
+      row('শেষ '+seq.length+' decisive ফল: '+seq.join(' → '),'font-size:11px;color:#e2e8f0;word-break:break-word;');
+
+      function runStats(items) {
+        const a=items.filter(function(e){return e.res==='WIN'||e.res==='LOSS';}).map(function(e){return e.res==='WIN'?'W':'L';});
+        const runs=[];
+        for(let i=0;i<a.length;){
+          let j=i+1;while(j<a.length&&a[j]===a[i])j++;
+          runs.push({side:a[i],len:j-i,next:a[j]||null});
+          i=j;
+        }
+        const by={W:{},L:{}};
+        runs.forEach(function(r){
+          const k=String(r.len);
+          if(!by[r.side][k])by[r.side][k]={runs:0,nextSame:0,nextOpp:0,ended:0};
+          const x=by[r.side][k];x.runs++;
+          if(!r.next)x.ended++;
+          else if(r.next===r.side)x.nextSame++;
+          else x.nextOpp++;
+        });
+        return {runs:runs,by:by};
+      }
+      function showRunStats(label,items,limit) {
+        const st=runStats(items);
+        row(label,'font-size:11px;font-weight:700;color:#fbbf24;margin-top:6px;');
+        ['W','L'].forEach(function(side){
+          const names=side==='W'?'পরপর WIN streak':'পরপর LOSS streak';
+          row(names+':','font-size:10px;font-weight:700;color:#cbd5e1;');
+          const keys=Object.keys(st.by[side]).sort(function(a,b){return Number(a)-Number(b);});
+          if(!keys.length){row('  নমুনা নেই','font-size:10px;color:#94a3b8;');return;}
+          keys.forEach(function(k){
+            const x=st.by[side][k],n=x.nextSame+x.nextOpp;
+            const nextName=side==='W'?'পরের LOSS':'পরের WIN';
+            const sameName=side==='W'?'পরের WIN':'পরের LOSS';
+            row('  '+k+'টি পরপর '+side+' | streak '+x.runs+' বার | '+nextName+' '+x.nextOpp+'/'+n+' ('+(n?Math.round(x.nextOpp/n*100):0)+'%) | '+sameName+' '+x.nextSame+'/'+n+' ('+(n?Math.round(x.nextSame/n*100):0)+'%)'+(x.ended?' | শেষ-ডেটা '+x.ended:''),'font-size:10px;color:#e2e8f0;');
+          });
+        });
+      }
+      showRunStats('সমস্ত উপলব্ধ M1 decisive ট্রেডের streak আচরণ:',decisive);
+      showRunStats('সাম্প্রতিক '+seq.length+' decisive ট্রেডের streak আচরণ:',recent);
+
+      // Hour buckets use the same local browser clock as the existing hourly report.
       const byHour={};
-      completed.forEach(function(e){const d=new Date(e.ts),key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':00';if(!byHour[key])byHour[key]={w:0,l:0,d:0,items:[]};const h=byHour[key];h.items.push(e);if(e.res==='WIN')h.w++;else if(e.res==='LOSS')h.l++;else h.d++;});
-      row('প্রতি ঘণ্টার ফলাফল ও একই ধরনের এন্ট্রি (স্থানীয় সময়):','font-size:12px;font-weight:700;color:#7dd3fc;margin-top:8px;');
-      Object.keys(byHour).sort().slice(-24).reverse().forEach(function(key){const h=byHour[key],n=h.w+h.l;row(key+' | W '+h.w+' L '+h.l+' D '+h.d+' | '+(n?Math.round(h.w/n*100)+'%':'--')+' | মোট '+h.items.length,'font-size:11px;color:'+(h.w>=h.l?'#86efac':'#fca5a5')+';');const groups={};h.items.forEach(function(e){const p=(e.previousCandleDirection||'UNKNOWN')+'/'+(e.entryCandleDirection||'UNKNOWN')+'/'+(e.type||'?');if(!groups[p])groups[p]={w:0,l:0,d:0,n:0};const g=groups[p];g.n++;if(e.res==='WIN')g.w++;else if(e.res==='LOSS')g.l++;else g.d++;});Object.keys(groups).sort(function(a,b){return groups[b].n-groups[a].n;}).forEach(function(p){const g=groups[p];row('  '+p+' | W/L/D '+g.w+'/'+g.l+'/'+g.d+' | N='+g.n,'font-size:10px;color:#cbd5e1;');});});
-      row('সতর্কতা: ছোট নমুনার শতাংশ নির্ভরযোগ্য সংকেত নয়।','font-size:10px;color:#94a3b8;margin-top:5px;');
+      completed.forEach(function(e){
+        const d=new Date(e.ts),key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':00';
+        if(!byHour[key])byHour[key]=[];
+        byHour[key].push(e);
+      });
+      row('প্রতি ঘণ্টায় streak: কোন দৈর্ঘ্যের WIN/LOSS run কতবার, এরপর বিপরীত ফল কত শতাংশ:','font-size:12px;font-weight:700;color:#7dd3fc;margin-top:8px;');
+      Object.keys(byHour).sort().slice(-24).reverse().forEach(function(key){
+        const items=byHour[key],d=items.filter(function(e){return e.res==='WIN'||e.res==='LOSS';});
+        const w=d.filter(function(e){return e.res==='WIN';}).length,l=d.length-w;
+        row(key+' | W '+w+' L '+l+' D '+(items.length-d.length)+' | decisive '+d.length,'font-size:11px;color:#cbd5e1;');
+        const st=runStats(items);
+        ['W','L'].forEach(function(side){
+          const keys=Object.keys(st.by[side]).sort(function(a,b){return Number(a)-Number(b);});
+          keys.forEach(function(k){
+            const x=st.by[side][k],n=x.nextSame+x.nextOpp;
+            row('  '+k+ (side==='W'?' WIN-এর run':' LOSS-এর run')+' | ঘটেছে '+x.runs+' বার | '+(side==='W'?'এরপর LOSS ':'এরপর WIN ')+x.nextOpp+'/'+n+' ('+(n?Math.round(x.nextOpp/n*100):0)+'%) | '+(side==='W'?'এরপর WIN ':'এরপর LOSS ')+x.nextSame+'/'+n+' ('+(n?Math.round(x.nextSame/n*100):0)+'%)'+(x.ended?' | শেষ '+x.ended:''),'font-size:10px;color:#e2e8f0;');
+          });
+        });
+      });
+      row('হিসাবের নিয়ম: একটানা একই ফলকে একটি run ধরা হয়েছে; run শেষ হলে পরের বিপরীত/একই ফল গণনা হয়। শেষ run-এর পরের ফল না থাকলে সেটি পরবর্তী-ফল শতাংশের denominator-এ নেই।','font-size:10px;color:#94a3b8;margin-top:5px;');
+      row('সতর্কতা: প্রতি ঘণ্টায় নমুনা কম হলে শতাংশ ওঠানামা করবে; এটি মার্কেটের নিশ্চিত নিয়ম বা লাভের নিশ্চয়তা নয়।','font-size:10px;color:#94a3b8;');
     }
 
     function render() {
