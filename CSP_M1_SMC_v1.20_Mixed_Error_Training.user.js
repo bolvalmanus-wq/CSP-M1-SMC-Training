@@ -1274,6 +1274,9 @@
     // Alternate M1 entry cadence: trade one candle, observe the next one.
     // Persist the last traded candle so a page refresh does not reset the cycle.
     let m1LastEntryCandle = Number(sGet('sig1m17_last_entry_candle')) || 0;
+    // Observe two complete live M1 candles after startup before enabling entries.
+    let m1WarmupObserved = Math.max(0, Math.min(2, Number(sGet('sig1m18_warmup_observed')) || 0));
+    let m1WarmupLastSeenCandle = 0;
     let trades = [];
     let lastEntryMin = 0;
     let lastEntryAt = 0;
@@ -5102,11 +5105,25 @@ trades.push({
       // Independent event stream: the legacy scanner candle pipeline remains unchanged.
       try { dataCollector.ingest({ symbol: sym, timestamp: tsMs, price: p, source: 'websocket' }); } catch (collectorError) { fail('data-collector', collectorError); }
       buildTick(tsMs, p, false);
+      if (TF === 1 && cur) {
+        if (!m1WarmupLastSeenCandle) {
+          m1WarmupLastSeenCandle = Number(cur.t) || 0;
+        } else if (Number(cur.t) !== m1WarmupLastSeenCandle) {
+          m1WarmupLastSeenCandle = Number(cur.t) || 0;
+          if (m1WarmupObserved < 2) {
+            m1WarmupObserved++;
+            sSet('sig1m18_warmup_observed', m1WarmupObserved);
+            runtimeLog('info', 'M1 initial observation candle completed',
+              { observed: m1WarmupObserved, required: 2, candle: m1WarmupLastSeenCandle });
+          }
+        }
+      }
       // Evaluate the first three seconds, then enter only if the two prior
       // completed candles and live tick flow all agree on a strong direction.
       if (TF === 1 && cur && m1NextEntryForecast &&
           Number(cur.t) === Number(m1NextEntryForecast.targetT) &&
           Number(tsMs) >= Number(cur.t)+2500 && Number(tsMs) <= Number(cur.t)+3500 &&
+          m1WarmupObserved >= 2 &&
           m1NextEntryDoneCandle !== Number(cur.t) && lastEntryMin !== Number(cur.t) &&
           (m1LastEntryCandle <= 0 || Number(cur.t) - m1LastEntryCandle >= 2 * PER) &&
           !trades.some(function(tr){return !tr.done&&tr.sym===sym;}) && priceAgeMs()<=3000) {
