@@ -4788,6 +4788,7 @@ trades.push({
       if(!dir||Math.abs(bias)<.38) return {ok:false,reason:'SMC/pre-candle evidence not aligned strongly enough',evidence:{smc:smc,momentum:momentum,candleTrend:candleTrend,displacement:disp,preBias:preBias,bias:bias}};
       if(forecastDir&&forecastDir!==dir&&Math.abs(fScore)>=.18) return {ok:false,reason:'Pre-candle forecast conflicts with live setup'};
       const sample=(Array.isArray(rt)?rt:[]).filter(q=>q&&isFinite(q.t)&&isFinite(q.p)&&q.t>=Number(cur.t)&&q.t<=Number(tsMs));
+      if(!sample.length||sample[sample.length-1].t!==Number(tsMs)) sample.push({t:Number(tsMs),p:Number(tickPrice)});
       if(sample.length<3||sample[sample.length-1].t-sample[0].t<500) return {ok:false,reason:'Opening tick sample insufficient'};
       let up=0,down=0; for(let i=1;i<sample.length;i++){if(sample[i].p>sample[i-1].p)up++;else if(sample[i].p<sample[i-1].p)down++;}
       const moves=up+down,flow=moves?(up-down)/moves:0,net=(sample[sample.length-1].p-sample[0].p)*dir;
