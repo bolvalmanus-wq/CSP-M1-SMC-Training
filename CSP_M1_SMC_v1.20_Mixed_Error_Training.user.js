@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CSP M1 Live Tick Follow + Real Bot Panels
 // @namespace local.signal.scanner.v18
-// @version      1.35.0
+// @version      1.36.0
 // @description M1 live tick-follow journal with opt-in correctly directed order click and up to 20 connected real-bot panels
 // v1.18.0: AUTO-CLICK module added - on entry, auto-clicks the Pocket Option BUY/SELL buttons
 // in REVERSE of the bot direction (bot SELL -> site BUY, bot BUY -> site SELL), toggleable,
@@ -4639,6 +4639,9 @@ function __CSPV13VirtualEngine(options) {
         ts: Date.now(), entryTime: priceTs, entryPrice: price, fx: 1, tf: TF, sym: sym, live: isLive(sym), type: ev.dir, tier: ev.tier, score: Math.abs(ev.score),
         trainingMixed:!!trainingEntry,signalDir:trainingEntry?trainingEntry.signalDir:signalDir,tradeDir:trainingEntry?ev.mixedTradeDir:ev.dir,cycleIndex:trainingEntry?trainingEntry.cycleIndex:null,deliberateError:trainingEntry?trainingEntry.deliberateError:false,
         seconds_in_candle: cur ? Math.max(0, Math.floor((srvNow() - cur.t) / 1000)) : null,
+        // v1.36: capture candle colors at entry for later pattern grouping.
+        entryCandleDirection: cur && Number.isFinite(cur.c) && Number.isFinite(cur.o) ? (cur.c > cur.o ? 'GREEN' : (cur.c < cur.o ? 'RED' : 'FLAT')) : 'UNKNOWN',
+        previousCandleDirection: candles && candles.length > 1 ? (Number(candles[candles.length-2].c) > Number(candles[candles.length-2].o) ? 'GREEN' : (Number(candles[candles.length-2].c) < Number(candles[candles.length-2].o) ? 'RED' : 'FLAT')) : 'UNKNOWN',
         entryReason: ev.smcEntryReason || ev.why || reasonBn(ev) || 'M1 tick-flow decision approved', setupFingerprint: ev.setupFingerprint || null,
         entry: price, exit: price, diff: 0, dec: decOf(sym), left0: Math.round(ev.left), lb: leftBucket(ev.left / TF),
         reg: ev.regime, dext: r3(ev.dext || 0), rv: r3(ev.revRate || 0), sw: r3(ev.swing15 || 0), pb: r3(ev.pb || 0),
@@ -6686,6 +6689,32 @@ trades.push({
           });
         }
       });
+      if (TF === 1) renderSequenceHourlyAnalytics(row);
+    }
+
+
+    // v1.36: observational analytics only; does not affect entry decisions.
+    function renderSequenceHourlyAnalytics(row) {
+      const completed=logs.filter(function(e){return e&&e.tf===1&&(e.res==='WIN'||e.res==='LOSS'||e.res==='DRAW')&&Number.isFinite(Number(e.ts));}).slice().sort(function(a,b){return a.ts-b.ts;});
+      const decisive=completed.filter(function(e){return e.res==='WIN'||e.res==='LOSS';}).slice(-60);
+      const seq=decisive.map(function(e){return e.res==='WIN'?'W':'L';});
+      row('M1 SEQUENCE + HOURLY PATTERN ANALYSIS | completed '+completed.length+' | last 60 decisive '+decisive.length,'padding:8px 4px;border-top:2px solid #0ea5e9;font-weight:800;color:#7dd3fc;');
+      row('শুধু পর্যবেক্ষণ: রিপোর্ট এন্ট্রি নিয়ম বা BUY/SELL পরিবর্তন করে না। DRAW streak গণনায় বাদ।','font-size:10px;color:#94a3b8;');
+      if(!seq.length){row('এখনো সম্পূর্ণ M1 ট্রেড নেই।','font-size:11px;color:#94a3b8;');return;}
+      row('শেষ '+seq.length+' ফলাফল: '+seq.join(' → '),'font-size:11px;color:#e2e8f0;word-break:break-word;');
+      [1,2,3].forEach(function(k){
+        const map={};
+        for(let i=k;i<seq.length;i++){const key=seq.slice(i-k,i).join('');if(!map[key])map[key]={w:0,l:0,n:0};map[key].n++;if(seq[i]==='W')map[key].w++;else map[key].l++;}
+        row('আগের '+k+' ট্রেডের ফলাফলের পর পরবর্তী ফল:','font-size:11px;font-weight:700;color:#fbbf24;margin-top:5px;');
+        const keys=Object.keys(map).sort();
+        if(!keys.length)row('নমুনা এখনো নেই।','font-size:10px;color:#94a3b8;');
+        keys.forEach(function(key){const x=map[key];row(key.split('').join(' → ')+' → পরের ফল W '+x.w+' / L '+x.l+' | N='+x.n+' | Win '+Math.round(x.w/x.n*100)+'%','font-size:11px;color:'+(x.w>=x.l?'#86efac':'#fca5a5')+';');});
+      });
+      const byHour={};
+      completed.forEach(function(e){const d=new Date(e.ts),key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':00';if(!byHour[key])byHour[key]={w:0,l:0,d:0,items:[]};const h=byHour[key];h.items.push(e);if(e.res==='WIN')h.w++;else if(e.res==='LOSS')h.l++;else h.d++;});
+      row('প্রতি ঘণ্টার ফলাফল ও একই ধরনের এন্ট্রি (স্থানীয় সময়):','font-size:12px;font-weight:700;color:#7dd3fc;margin-top:8px;');
+      Object.keys(byHour).sort().slice(-24).reverse().forEach(function(key){const h=byHour[key],n=h.w+h.l;row(key+' | W '+h.w+' L '+h.l+' D '+h.d+' | '+(n?Math.round(h.w/n*100)+'%':'--')+' | মোট '+h.items.length,'font-size:11px;color:'+(h.w>=h.l?'#86efac':'#fca5a5')+';');const groups={};h.items.forEach(function(e){const p=(e.previousCandleDirection||'UNKNOWN')+'/'+(e.entryCandleDirection||'UNKNOWN')+'/'+(e.type||'?');if(!groups[p])groups[p]={w:0,l:0,d:0,n:0};const g=groups[p];g.n++;if(e.res==='WIN')g.w++;else if(e.res==='LOSS')g.l++;else g.d++;});Object.keys(groups).sort(function(a,b){return groups[b].n-groups[a].n;}).forEach(function(p){const g=groups[p];row('  '+p+' | W/L/D '+g.w+'/'+g.l+'/'+g.d+' | N='+g.n,'font-size:10px;color:#cbd5e1;');});});
+      row('সতর্কতা: ছোট নমুনার শতাংশ নির্ভরযোগ্য সংকেত নয়।','font-size:10px;color:#94a3b8;margin-top:5px;');
     }
 
     function render() {
